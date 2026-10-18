@@ -261,6 +261,16 @@ fn test_media_and_keyboard() {
     assert!(key_res.error.as_deref() != Some("invalid-key"));
 }
 
+#[test]
+fn test_policy_config_set_default_audio_device() {
+    let devices = faderdeck_lib::audio::devices::list_audio_devices("output");
+    assert!(devices.success);
+    if let Some(default_dev) = devices.devices.iter().find(|d| d.is_default) {
+        let res = faderdeck_lib::audio::devices::set_default_audio_device(&default_dev.id, "all");
+        assert!(res.is_ok(), "Expected set_default_audio_device to succeed: {:?}", res);
+    }
+}
+
 
 
 

@@ -174,11 +174,15 @@ pub fn set_default_audio_device(device_id: &str, _flow: &str) -> Result<()> {
     let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
     let pcwstr = PCWSTR(wide.as_ptr());
 
-    let _ = set_default_endpoint_native(pcwstr, eConsole);
-    let _ = set_default_endpoint_native(pcwstr, eMultimedia);
-    let _ = set_default_endpoint_native(pcwstr, eCommunications);
+    let r1 = set_default_endpoint_native(pcwstr, eConsole);
+    let r2 = set_default_endpoint_native(pcwstr, eMultimedia);
+    let r3 = set_default_endpoint_native(pcwstr, eCommunications);
 
     super::sessions::invalidate_session_manager_cache();
+
+    if r1.is_err() && r2.is_err() && r3.is_err() {
+        r1?;
+    }
 
     Ok(())
 }

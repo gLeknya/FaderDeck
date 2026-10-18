@@ -230,6 +230,14 @@ pub fn set_default_audio_device(
     device_id: String,
     flow: Option<String>,
 ) -> Value {
-    let ok = wasapi_set_default_device(&device_id, flow.as_deref().unwrap_or("all")).is_ok();
-    json!({ "success": ok })
+    match wasapi_set_default_device(&device_id, flow.as_deref().unwrap_or("all")) {
+        Ok(_) => json!({ "success": true }),
+        Err(e) => {
+            eprintln!("Failed to set default audio device '{device_id}': {e}");
+            json!({
+                "success": false,
+                "error": e.message().to_string()
+            })
+        }
+    }
 }
