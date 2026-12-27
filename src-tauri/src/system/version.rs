@@ -1,10 +1,8 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const EMBEDDED_VERSION_JSON: &str = include_str!("../../../version.json");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppVersionInfo {
@@ -106,39 +104,7 @@ fn parse_version_channel_info(version_raw: &str) -> (String, String, String, Str
 }
 
 pub fn read_app_version_string() -> String {
-    // 1. Try file alongside the executable
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(parent) = exe_path.parent() {
-            let next_to_exe = parent.join("version.json");
-            if let Ok(content) = fs::read_to_string(&next_to_exe) {
-                if let Ok(v) = serde_json::from_str::<Value>(&content) {
-                    if let Some(ver) = v.get("version").and_then(|s| s.as_str()) {
-                        return ver.trim().to_string();
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Try current working directory or relative to root
-    for candidate in &["version.json", "../version.json", "../../version.json"] {
-        if let Ok(content) = fs::read_to_string(candidate) {
-            if let Ok(v) = serde_json::from_str::<Value>(&content) {
-                if let Some(ver) = v.get("version").and_then(|s| s.as_str()) {
-                    return ver.trim().to_string();
-                }
-            }
-        }
-    }
-
-    // 3. Fallback to compile-time embedded version.json
-    if let Ok(v) = serde_json::from_str::<Value>(EMBEDDED_VERSION_JSON) {
-        if let Some(ver) = v.get("version").and_then(|s| s.as_str()) {
-            return ver.trim().to_string();
-        }
-    }
-
-    "0.8.3b".to_string()
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 fn get_app_version_storage_path() -> Option<PathBuf> {

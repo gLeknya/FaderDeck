@@ -26,9 +26,15 @@ pub fn midi_select_output(port_id: String, state: State<'_, AppState>) -> Value 
 }
 
 #[tauri::command]
+pub fn midi_send_output_batch(messages: Vec<Vec<u8>>, state: State<'_, AppState>) -> Value {
+    let count = state.midi_engine.send_output_batch(&messages);
+    json!({ "success": true, "count": count })
+}
+
+#[tauri::command]
 pub fn midi_send_output(bytes: Vec<u8>, state: State<'_, AppState>) -> Value {
-    let ok = state.midi_engine.send_output_bytes(&bytes);
-    json!({ "success": ok })
+    let count = state.midi_engine.send_output_batch(&[bytes]);
+    json!({ "success": count > 0 })
 }
 
 #[tauri::command]

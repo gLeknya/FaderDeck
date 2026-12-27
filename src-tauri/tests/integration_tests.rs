@@ -261,6 +261,67 @@ fn test_media_and_keyboard() {
     assert!(key_res.error.as_deref() != Some("invalid-key"));
 }
 
+#[test]
+fn test_policy_config_set_default_audio_device() {
+    let devices = faderdeck_lib::audio::devices::list_audio_devices("output");
+    assert!(devices.success);
+    if let Some(default_dev) = devices.devices.iter().find(|d| d.is_default) {
+        let res = faderdeck_lib::audio::devices::set_default_audio_device(&default_dev.id, "all");
+        assert!(res.is_ok(), "Expected set_default_audio_device to succeed: {:?}", res);
+    }
+}
+
+#[test]
+fn test_midi_engine_send_output_batch() {
+    let engine = faderdeck_lib::midi::engine::MidiEngine::new();
+    // When no output port is connected, send_output_batch safely returns 0
+    let messages = vec![
+        vec![0x90, 60, 127],
+        vec![0x90, 62, 127],
+        vec![0xB0, 7, 100],
+    ];
+    let sent = engine.send_output_batch(&messages);
+    assert_eq!(sent, 0);
+
+    let single_sent = engine.send_output_bytes(&[0x90, 60, 0]);
+    assert!(!single_sent);
+}
+
+#[test]
+fn test_audio_worker_tracking_and_thresholds() {
+    // Verify threshold constants adhere to specification
+    assert_eq!(faderdeck_lib::audio::worker::VOLUME_CHANGE_THRESHOLD, 0.5);
+    assert_eq!(faderdeck_lib::audio::worker::LEVEL_CHANGE_DB_THRESHOLD, 0.5);
+    assert_eq!(faderdeck_lib::audio::worker::SILENCE_PEAK_THRESHOLD, 0.001);
+    assert_eq!(faderdeck_lib::audio::worker::SAMPLING_INTERVAL_ACTIVE_MS, 30);
+    assert_eq!(faderdeck_lib::audio::worker::SAMPLING_INTERVAL_SILENT_MS, 250);
+    assert_eq!(faderdeck_lib::audio::worker::SAMPLING_INTERVAL_HIDDEN_MS, 500);
+
+    // Test set_tracked_audio_processes doesn't crash or stall
+    faderdeck_lib::audio::sessions::set_tracked_audio_processes(vec![
+        "spotify.exe".to_string(),
+        "chrome.exe".to_string(),
+        "discord.exe".to_string(),
+    ]);
+
+    // Test get_audio_states returns expected master state
+    let states = faderdeck_lib::audio::sessions::get_audio_states(
+        &["master".to_string(), "spotify.exe".to_string()],
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0].process, "master");
+    assert!(states[0].has_audio_session);
+}
+
+#[test]
+fn test_hud_throttling_interval_within_bounds() {
+    let throttle_ms = faderdeck_lib::window::hud_window::HUD_THROTTLE_INTERVAL.as_millis();
+    // Target: 30 Hz (33.3 ms) to 60 Hz (16.6 ms)
+    assert!(throttle_ms >= 16 && throttle_ms <= 34, "Throttle interval {} ms is not within 30-60 Hz range", throttle_ms);
+}
+
+
 
 
 

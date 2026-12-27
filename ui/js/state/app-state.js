@@ -1,11 +1,12 @@
-(function initAppState(window) {
-  const { cloneButtonEntity, cloneChannelEntity } = window.channelModel;
-  const {
-    DEFAULT_PERSISTED_UI_SETTINGS,
-    DEFAULT_SESSION_UI_STATE,
-    normalizeMidiSelectionState
-  } = window.rendererStateModel;
-  const midiSelectionStorage = window.midiSelectionStorage;
+import { cloneButtonEntity, cloneChannelEntity } from '../shared/channel-model.js';
+import {
+  DEFAULT_PERSISTED_UI_SETTINGS,
+  DEFAULT_SESSION_UI_STATE,
+  normalizeMidiSelectionState
+} from '../shared/renderer-state-model.js';
+import { midiSelectionStorage } from '../adapters/midi-selection-storage.js';
+import { createRendererStore } from './store.js';
+
 
   function normalizeChannels(channels) {
     return Array.isArray(channels) ? channels.map(cloneChannelEntity) : [];
@@ -395,25 +396,50 @@
     return removedButton;
   }
 
-  window.appStateStore = store;
-  window.getAppState = getAppState;
-  window.subscribeAppState = subscribeAppState;
-  window.setAppState = setAppState;
-  window.getChannelsState = getChannelsState;
-  window.getStandaloneButtonsState = getStandaloneButtonsState;
-  window.findChannelState = findChannelState;
-  window.findStandaloneButtonState = findStandaloneButtonState;
-  window.getCurrentProfileState = getCurrentProfileState;
-  window.setCurrentProfileState = setCurrentProfileState;
-  window.getMidiSelectionState = getMidiSelectionState;
-  window.setMidiSelectionState = setMidiSelectionState;
-  window.getPersistedRendererState = getPersistedRendererState;
-  window.normalizePersistedRendererPayload = normalizePersistedRendererPayload;
-  window.createEmptyPersistedRendererPayload =
-    createEmptyPersistedRendererPayload;
-  window.hydrateRendererState = hydrateRendererState;
-  window.serializeRendererState = serializeRendererState;
-  window.addStandaloneButtonState = addStandaloneButtonState;
-  window.updateStandaloneButtonState = updateStandaloneButtonState;
-  window.removeStandaloneButtonState = removeStandaloneButtonState;
-})(window);
+  export const appStateStore = store;
+  export {
+    getAppState,
+    subscribeAppState,
+    setAppState,
+    getChannelsState,
+    getStandaloneButtonsState,
+    findChannelState,
+    findStandaloneButtonState,
+    getCurrentProfileState,
+    setCurrentProfileState,
+    getMidiSelectionState,
+    setMidiSelectionState,
+    getPersistedRendererState,
+    normalizePersistedRendererPayload,
+    createEmptyPersistedRendererPayload,
+    hydrateRendererState,
+    serializeRendererState,
+    addStandaloneButtonState,
+    updateStandaloneButtonState,
+    removeStandaloneButtonState
+  };
+
+  if (typeof window !== 'undefined') {
+    window.appStateStore = store; // TODO(stage5-1) удалить
+    window.getAppState = getAppState; // TODO(stage5-1) удалить
+    window.subscribeAppState = subscribeAppState; // TODO(stage5-1) удалить
+    window.setAppState = setAppState; // TODO(stage5-1) удалить
+    window.getChannelsState = getChannelsState; // TODO(stage5-1) удалить
+    window.getStandaloneButtonsState = getStandaloneButtonsState; // TODO(stage5-1) удалить
+    window.findChannelState = findChannelState; // TODO(stage5-1) удалить
+    window.findStandaloneButtonState = findStandaloneButtonState; // TODO(stage5-1) удалить
+    window.getCurrentProfileState = getCurrentProfileState; // TODO(stage5-1) удалить
+    window.setCurrentProfileState = setCurrentProfileState; // TODO(stage5-1) удалить
+    window.getMidiSelectionState = getMidiSelectionState; // TODO(stage5-1) удалить
+    window.setMidiSelectionState = setMidiSelectionState; // TODO(stage5-1) удалить
+    window.getPersistedRendererState = getPersistedRendererState; // TODO(stage5-1) удалить
+    window.normalizePersistedRendererPayload = normalizePersistedRendererPayload; // TODO(stage5-1) удалить
+    window.createEmptyPersistedRendererPayload = createEmptyPersistedRendererPayload; // TODO(stage5-1) удалить
+    window.hydrateRendererState = hydrateRendererState; // TODO(stage5-1) удалить
+    window.serializeRendererState = serializeRendererState; // TODO(stage5-1) удалить
+    window.addStandaloneButtonState = addStandaloneButtonState; // TODO(stage5-1) удалить
+    window.updateStandaloneButtonState = updateStandaloneButtonState; // TODO(stage5-1) удалить
+    window.removeStandaloneButtonState = removeStandaloneButtonState; // TODO(stage5-1) удалить
+  }
+
+  export default store;

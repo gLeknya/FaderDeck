@@ -1,4 +1,28 @@
-(function initStandaloneButtonActions(window) {
+import {
+  findStandaloneButtonState,
+  getStandaloneButtonsState,
+  getChannelsState,
+  findChannelState,
+  updateStandaloneButtonState,
+  removeStandaloneButtonState
+} from '../state/app-state.js';
+import { getMediaControllerTargetAppIdState } from '../state/ui-store.js';
+import {
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  CHANNEL_BUTTON_ACTION_TYPES,
+  CHANNEL_TARGET_MODES
+} from '../shared/channel-model.js';
+import { getApi as getBridgeApi } from '../adapters/api-bridge.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import {
+  getStandaloneButtonState,
+  requestStandaloneButtonRuntimeRefresh,
+  triggerStandaloneButtonPressRuntime,
+  toggleStandaloneButtonLatchRuntime,
+  activateStandaloneSoloRuntime,
+  restoreStandaloneSoloRuntime
+} from '../runtime/standalone-button-runtime.js';
+
   const STANDALONE_BUTTON_UI_PUSH_RELEASE_MS = 180;
   const STANDALONE_BUTTON_PUSH_SEND_KEY_REPEAT_DELAY_MS = 240;
   const STANDALONE_BUTTON_PUSH_SEND_KEY_REPEAT_MS = 92;
@@ -8,29 +32,33 @@
   const pushSendKeyRepeatState = new Map();
 
   function getButtonById(buttonId) {
-    return typeof window.findStandaloneButtonState === 'function'
-      ? window.findStandaloneButtonState(buttonId)
-      : null;
+    return typeof findStandaloneButtonState === 'function'
+      ? findStandaloneButtonState(buttonId)
+      : (window.findStandaloneButtonState?.(buttonId) ?? null);
   }
 
   function getButtons() {
-    return typeof window.getStandaloneButtonsState === 'function'
-      ? window.getStandaloneButtonsState()
-      : [];
+    return typeof getStandaloneButtonsState === 'function'
+      ? getStandaloneButtonsState()
+      : (window.getStandaloneButtonsState?.() ?? []);
   }
 
   function getApi() {
-    return typeof window.getApi === 'function'
-      ? window.getApi()
-      : (window.getNativeApi?.() ?? null);
+    return typeof getBridgeApi === 'function'
+      ? getBridgeApi()
+      : (window.getApi?.() ?? window.getNativeApi?.() ?? null);
   }
 
   function getTargeting() {
-    return window.channelTargeting || null;
+    return channelTargeting || window.channelTargeting || null;
   }
 
   function getMediaControllerTargetAppId() {
-    return String(window.getMediaControllerTargetAppIdState?.() || '').trim();
+    return String(
+      (typeof getMediaControllerTargetAppIdState === 'function'
+        ? getMediaControllerTargetAppIdState()
+        : window.getMediaControllerTargetAppIdState?.()) || ''
+    ).trim();
   }
 
   function getAcquireMediaActionLock() {
@@ -1311,7 +1339,7 @@
     return getButtonById(buttonId) || button;
   }
 
-  window.standaloneButtonActions = {
+  export const standaloneButtonActions = {
     updateStandaloneButton,
     removeStandaloneButton,
     addTarget: addStandaloneButtonTarget,
@@ -1323,4 +1351,21 @@
     isChannelActionType: isStandaloneButtonChannelAction,
     isMediaActionType: isStandaloneButtonMediaAction
   };
-})(window);
+
+  export {
+    updateStandaloneButton,
+    removeStandaloneButton,
+    addStandaloneButtonTarget,
+    removeStandaloneButtonTarget,
+    executeStandaloneButton,
+    getButtonTargetProcesses,
+    resolveButtonTargetBinding,
+    getLinkedChannel,
+    isStandaloneButtonChannelAction,
+    isStandaloneButtonMediaAction
+  };
+
+  // TODO(stage5-1) удалить
+  window.standaloneButtonActions = standaloneButtonActions;
+
+  export default standaloneButtonActions;

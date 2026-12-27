@@ -1,58 +1,64 @@
-(function initProfileActions(window) {
-  const profileStorage = window.profileStorage;
+import { profileStorage } from '../adapters/profile-storage.js';
+import {
+  createEmptyPersistedRendererPayload,
+  serializeRendererState,
+  hydrateRendererState
+} from '../state/app-state.js';
 
-  function createFallbackRendererProfile() {
-    return typeof window.createEmptyPersistedRendererPayload === 'function'
-      ? window.createEmptyPersistedRendererPayload()
-      : {
-          channels: [],
-          standaloneButtons: [],
-          settings: {
-            midiInputId: null,
-            midiInputName: ''
-          }
-        };
+function createFallbackRendererProfile() {
+  return typeof createEmptyPersistedRendererPayload === 'function'
+    ? createEmptyPersistedRendererPayload()
+    : {
+        channels: [],
+        standaloneButtons: [],
+        settings: {
+          midiInputId: null,
+          midiInputName: ''
+        }
+      };
+}
+
+export function saveRendererProfileToLocal() {
+  const profile =
+    typeof serializeRendererState === 'function'
+      ? serializeRendererState()
+      : createFallbackRendererProfile();
+
+  return profileStorage?.saveRendererProfileSnapshot(profile) || profile;
+}
+
+export function loadRendererProfileFromLocal() {
+  const savedProfile = profileStorage?.loadRendererProfileSnapshot(null);
+
+  if (!savedProfile) {
+    const fallbackProfile = createFallbackRendererProfile();
+    hydrateRendererState?.(fallbackProfile, {
+      source: 'local-storage'
+    });
+    return fallbackProfile;
   }
 
-  function saveRendererProfileToLocal() {
-    const profile =
-      typeof window.serializeRendererState === 'function'
-        ? window.serializeRendererState()
-        : createFallbackRendererProfile();
-
-    return profileStorage?.saveRendererProfileSnapshot(profile) || profile;
+  try {
+    hydrateRendererState?.(savedProfile, { source: 'local-storage' });
+    return savedProfile;
+  } catch (error) {
+    console.error('loadProfile error', error);
+    const fallbackProfile = createFallbackRendererProfile();
+    hydrateRendererState?.(fallbackProfile, {
+      source: 'local-storage'
+    });
+    return fallbackProfile;
   }
+}
 
-  function loadRendererProfileFromLocal() {
-    const savedProfile = profileStorage?.loadRendererProfileSnapshot(null);
+export const profileActions = {
+  saveRendererProfileToLocal,
+  loadRendererProfileFromLocal
+};
 
-    if (!savedProfile) {
-      const fallbackProfile = createFallbackRendererProfile();
-      window.hydrateRendererState?.(fallbackProfile, {
-        source: 'local-storage'
-      });
-      return fallbackProfile;
-    }
+// TODO(stage5-1) удалить
+window.profileActions = profileActions;
+window.saveProfileToLocal = saveRendererProfileToLocal;
+window.loadProfileFromLocal = loadRendererProfileFromLocal;
 
-    try {
-      window.hydrateRendererState?.(savedProfile, { source: 'local-storage' });
-      return savedProfile;
-    } catch (error) {
-      console.error('loadProfile error', error);
-      const fallbackProfile = createFallbackRendererProfile();
-      window.hydrateRendererState?.(fallbackProfile, {
-        source: 'local-storage'
-      });
-      return fallbackProfile;
-    }
-  }
-
-  window.profileActions = {
-    saveRendererProfileToLocal,
-    loadRendererProfileFromLocal
-  };
-
-  // Keep compatibility for existing UI/runtime code while routing through actions.
-  window.saveProfileToLocal = saveRendererProfileToLocal;
-  window.loadProfileFromLocal = loadRendererProfileFromLocal;
-})(window);
+export default profileActions;

@@ -1,5 +1,10 @@
-(function initAudioRuntime(window) {
-  const AUDIO_APPS_REFRESH_MIN_INTERVAL_MS = 1500;
+import { getApi } from '../adapters/api-bridge.js';
+import { faderDeck } from '../adapters/tauri-bridge.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import { t } from '../i18n.js';
+
+const AUDIO_APPS_REFRESH_MIN_INTERVAL_MS = 1500;
+
   const SYSTEM_ICON_PLACEHOLDER_PROCESSES = new Set([
     'applicationframehost.exe',
     'backgroundtaskhost.exe',
@@ -497,26 +502,13 @@
     return getAvailableAudioApps();
   }
 
-  // --- PERF-3: Unified Audio State Polling Coordinator ---
-  const COORDINATOR_POLL_INTERVAL_MS = 45;
-  const COORDINATOR_BACKGROUND_INTERVAL_MS = 1000;
-
+  // --- PERF-3: Unified Audio State Event-Driven Coordinator ---
   const audioCoordinatorState = {
-    pollTimerId: null,
-    pollIntervalMs: 0,
     clients: new Map(),
-    inFlight: null
+    stateMap: new Map(),
+    inFlight: null,
+    subscribed: false
   };
-
-  function isRendererUiVisibleForCoordinator() {
-    return document.visibilityState === 'visible';
-  }
-
-  function getCoordinatorIntervalMs() {
-    return isRendererUiVisibleForCoordinator()
-      ? COORDINATOR_POLL_INTERVAL_MS
-      : COORDINATOR_BACKGROUND_INTERVAL_MS;
-  }
 
   function collectAllCoordinatorProcesses() {
     const processes = new Set();
@@ -534,51 +526,87 @@
     return Array.from(processes);
   }
 
-  async function tickAudioStateCoordinator() {
+  function syncTrackedProcessesToBackend() {
+    const api = getAudioApi();
+    if (typeof api?.set_tracked_audio_processes === 'function') {
+      const processes = collectAllCoordinatorProcesses();
+      api.set_tracked_audio_processes(processes).catch(() => {});
+    }
+  }
+
+  function handleAudioStateChanged(payload) {
+    const changedList = Array.isArray(payload?.changed)
+      ? payload.changed
+      : Array.isArray(payload?.applications)
+      ? payload.applications
+      : Array.isArray(payload)
+      ? payload
+      : [];
+    const deviceList = Array.isArray(payload?.devices) ? payload.devices : [];
+
+    if (!changedList.length && !deviceList.length) {
+      return;
+    }
+
+    if (payload?.is_full) {
+      audioCoordinatorState.stateMap.clear();
+    }
+
+    // Update channel-targeting caches if available
+    if (
+      changedList.length &&
+      typeof window.channelTargeting?.updateAudioStateCache === 'function'
+    ) {
+      window.channelTargeting.updateAudioStateCache(changedList);
+    }
+    if (
+      deviceList.length &&
+      typeof window.channelTargeting?.updateAudioDeviceStateCache === 'function'
+    ) {
+      window.channelTargeting.updateAudioDeviceStateCache(deviceList);
+    }
+
+    // Update local state map
+    changedList.forEach((entry) => {
+      const proc = String(entry?.process || '').trim().toLowerCase();
+      if (!proc) return;
+      audioCoordinatorState.stateMap.set(proc, entry);
+      if (!proc.endsWith('.exe')) {
+        audioCoordinatorState.stateMap.set(proc + '.exe', entry);
+      }
+    });
+
+    // Notify all registered clients
+    audioCoordinatorState.clients.forEach((client) => {
+      try {
+        client.onUpdate?.(audioCoordinatorState.stateMap);
+      } catch (err) {
+        console.error('Coordinator client onUpdate error', err);
+      }
+    });
+  }
+
+  async function fetchFullAudioSnapshot() {
     if (audioCoordinatorState.inFlight) {
       return audioCoordinatorState.inFlight;
     }
 
     const processes = collectAllCoordinatorProcesses();
-    const targeting = window.channelTargeting || null;
+    const api = getAudioApi();
 
-    if (!processes.length && audioCoordinatorState.clients.size === 0) {
-      return;
+    if (!api?.get_audio_states) {
+      return audioCoordinatorState.stateMap;
     }
 
     audioCoordinatorState.inFlight = (async () => {
-      let stateMap = new Map();
-      if (processes.length) {
-        if (typeof targeting?.getProcessAudioStateMap === 'function') {
-          stateMap = await targeting.getProcessAudioStateMap(processes, {
-            live: true,
-            force: true
-          });
-        } else {
-          const api = getAudioApi();
-          if (api?.get_audio_states) {
-            try {
-              const res = await api.get_audio_states(processes);
-              const apps = Array.isArray(res?.applications) ? res.applications : [];
-              stateMap = new Map(
-                apps.map((app) => [String(app?.process || '').trim().toLowerCase(), app])
-              );
-            } catch (e) {
-              console.error('Coordinator get_audio_states error', e);
-            }
-          }
-        }
+      try {
+        const res = await api.get_audio_states(processes);
+        const apps = Array.isArray(res?.applications) ? res.applications : [];
+        handleAudioStateChanged({ changed: apps, is_full: true });
+      } catch (err) {
+        console.error('fetchFullAudioSnapshot error', err);
       }
-
-      // Notify all registered clients
-      audioCoordinatorState.clients.forEach((client) => {
-        try {
-          client.onUpdate?.(stateMap);
-        } catch (err) {
-          console.error('Coordinator client onUpdate error', err);
-        }
-      });
-      return stateMap;
+      return audioCoordinatorState.stateMap;
     })().finally(() => {
       audioCoordinatorState.inFlight = null;
     });
@@ -586,63 +614,98 @@
     return audioCoordinatorState.inFlight;
   }
 
-  function syncAudioStateCoordinatorPolling() {
-    const hasClients = audioCoordinatorState.clients.size > 0;
-    const nextIntervalMs = getCoordinatorIntervalMs();
-
-    if (!hasClients) {
-      if (audioCoordinatorState.pollTimerId) {
-        clearInterval(audioCoordinatorState.pollTimerId);
-        audioCoordinatorState.pollTimerId = null;
-        audioCoordinatorState.pollIntervalMs = 0;
-      }
+  function ensureAudioEventSubscription() {
+    if (audioCoordinatorState.subscribed) {
       return;
     }
 
-    if (
-      audioCoordinatorState.pollTimerId &&
-      audioCoordinatorState.pollIntervalMs === nextIntervalMs
-    ) {
-      return;
+    const api = getAudioApi();
+    if (typeof api?.onAudioStateChanged === 'function') {
+      api.onAudioStateChanged((payload) => {
+        handleAudioStateChanged(payload?.payload ?? payload);
+      });
+      audioCoordinatorState.subscribed = true;
+    } else if (typeof window.faderDeck?.listen === 'function') {
+      window.faderDeck.listen('audio:state-changed', (payload) => {
+        handleAudioStateChanged(payload?.payload ?? payload);
+      });
+      audioCoordinatorState.subscribed = true;
+    } else {
+      setTimeout(ensureAudioEventSubscription, 100);
     }
-
-    if (audioCoordinatorState.pollTimerId) {
-      clearInterval(audioCoordinatorState.pollTimerId);
-      audioCoordinatorState.pollTimerId = null;
-    }
-
-    audioCoordinatorState.pollTimerId = window.setInterval(() => {
-      tickAudioStateCoordinator();
-    }, nextIntervalMs);
-    audioCoordinatorState.pollIntervalMs = nextIntervalMs;
   }
 
-  document.addEventListener('visibilitychange', () => {
-    syncAudioStateCoordinatorPolling();
+  // Window focus & visibility triggers for full snapshot
+  let audioSnapshotFocusTimeout = null;
+  window.addEventListener('focus', () => {
+    if (audioSnapshotFocusTimeout) clearTimeout(audioSnapshotFocusTimeout);
+    audioSnapshotFocusTimeout = setTimeout(() => {
+      audioSnapshotFocusTimeout = null;
+      fetchFullAudioSnapshot();
+    }, 350);
   });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      fetchFullAudioSnapshot();
+    }
+  });
+
+  // App focus event from main window focus tracker
+  if (typeof window.faderDeck?.onAppFocusStateChanged === 'function') {
+    let appFocusStateTimeout = null;
+    window.faderDeck.onAppFocusStateChanged((payload) => {
+      if (payload?.hasFocus) {
+        if (appFocusStateTimeout) clearTimeout(appFocusStateTimeout);
+        appFocusStateTimeout = setTimeout(() => {
+          appFocusStateTimeout = null;
+          fetchFullAudioSnapshot();
+        }, 350);
+      }
+    });
+  }
+
+  ensureAudioEventSubscription();
 
   const audioStateCoordinator = {
     registerClient(clientId, options) {
       audioCoordinatorState.clients.set(clientId, options);
-      syncAudioStateCoordinatorPolling();
+      syncTrackedProcessesToBackend();
+      ensureAudioEventSubscription();
+      fetchFullAudioSnapshot();
     },
     unregisterClient(clientId) {
       audioCoordinatorState.clients.delete(clientId);
-      syncAudioStateCoordinatorPolling();
+      syncTrackedProcessesToBackend();
     },
-    syncPolling: syncAudioStateCoordinatorPolling,
+    syncPolling() {
+      syncTrackedProcessesToBackend();
+    },
     requestRefresh() {
-      return tickAudioStateCoordinator();
+      return fetchFullAudioSnapshot();
     }
   };
-
-  window.audioStateCoordinator = audioStateCoordinator;
 
   function initAudioRuntime() {
     return getAudioRuntimeState();
   }
 
-  window.audioRuntime = {
+  export {
+    audioStateCoordinator,
+    initAudioRuntime,
+    getAudioRuntimeState,
+    subscribeAudioRuntime,
+    getAvailableAudioApps,
+    isMeaningfulAudioAppIcon,
+    getCachedAudioAppIconDataUrl,
+    ensureAudioAppIconDataUrl,
+    setAudioRuntimeApps,
+    loadAudioApps,
+    requestAudioAppsRefresh,
+    refreshAudioRuntimeLocalization
+  };
+
+  export const audioRuntime = {
     init: initAudioRuntime,
     getState: getAudioRuntimeState,
     subscribe: subscribeAudioRuntime,
@@ -656,15 +719,19 @@
     audioStateCoordinator
   };
 
-  // Compatibility exports for existing renderer code.
-  window.getAudioRuntimeState = getAudioRuntimeState;
-  window.subscribeAudioRuntime = subscribeAudioRuntime;
-  window.getAvailableAudioApps = getAvailableAudioApps;
-  window.isMeaningfulAudioAppIcon = isMeaningfulAudioAppIcon;
-  window.getCachedAudioAppIconDataUrl = getCachedAudioAppIconDataUrl;
-  window.ensureAudioAppIconDataUrl = ensureAudioAppIconDataUrl;
-  window.setAudioRuntimeApps = setAudioRuntimeApps;
-  window.loadAudioApps = loadAudioApps;
-  window.requestAudioAppsRefresh = requestAudioAppsRefresh;
-  window.refreshAudioRuntimeLocalization = refreshAudioRuntimeLocalization;
-})(window);
+  if (typeof window !== 'undefined') {
+    window.audioStateCoordinator = audioStateCoordinator; // TODO(stage5-1) удалить
+    window.audioRuntime = audioRuntime; // TODO(stage5-1) удалить
+    window.getAudioRuntimeState = getAudioRuntimeState; // TODO(stage5-1) удалить
+    window.subscribeAudioRuntime = subscribeAudioRuntime; // TODO(stage5-1) удалить
+    window.getAvailableAudioApps = getAvailableAudioApps; // TODO(stage5-1) удалить
+    window.isMeaningfulAudioAppIcon = isMeaningfulAudioAppIcon; // TODO(stage5-1) удалить
+    window.getCachedAudioAppIconDataUrl = getCachedAudioAppIconDataUrl; // TODO(stage5-1) удалить
+    window.ensureAudioAppIconDataUrl = ensureAudioAppIconDataUrl; // TODO(stage5-1) удалить
+    window.setAudioRuntimeApps = setAudioRuntimeApps; // TODO(stage5-1) удалить
+    window.loadAudioApps = loadAudioApps; // TODO(stage5-1) удалить
+    window.requestAudioAppsRefresh = requestAudioAppsRefresh; // TODO(stage5-1) удалить
+    window.refreshAudioRuntimeLocalization = refreshAudioRuntimeLocalization; // TODO(stage5-1) удалить
+  }
+
+  export default audioRuntime;

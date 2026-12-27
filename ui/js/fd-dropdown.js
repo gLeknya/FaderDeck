@@ -10,11 +10,8 @@
  *     onChange(value, d) { console.log(value, d.index, d.item); }
  *   });
  */
-(function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.FDDropdown = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
+'use strict';
+
 
   var CSS = [
     '.fdd{--fdd-bg:#232323;--fdd-border:#343434;--fdd-hover:#2e2e2e;--fdd-active:#393939;--fdd-text:#e6e6e6;--fdd-muted:#8c8c8c;',
@@ -54,17 +51,18 @@
     '.fdd-head:focus-visible{outline:2px solid #6aa7ff;outline-offset:-2px;border-radius:calc(var(--fdd-radius) - 1px)}',
     '.fdd-chev{position:absolute;z-index:6;right:12px;top:calc((var(--fdd-head) - 16px)/2);width:16px;height:16px;',
     'color:var(--fdd-muted);pointer-events:none;transition:transform var(--fdd-dur) var(--fdd-ease),color .3s ease}',
-    '.fdd-open .fdd-chev{transform:rotate(180deg);color:var(--fdd-text)}',
+    '.fdd-open .fdd-chev{transform:translateY(calc(var(--fdd-pad) - (var(--fdd-head) - var(--fdd-item-h))/2)) rotate(180deg);color:var(--fdd-text)}',
 
     '.fdd-probe{position:absolute;left:0;top:0;width:var(--fdd-pad);height:var(--fdd-gap);visibility:hidden;pointer-events:none}',
     '.fdd-nt .fdd-card,.fdd-nt .fdd-item,.fdd-nt .fdd-chev{transition:none!important}',
+    '.fdd-host-raise{position:relative;z-index:50}',
 
     /* ---- раскрытие вверх: всё привязано к низу, карточка растёт вверх ---- */
     '.fdd-dir-up .fdd-card{top:auto;bottom:0}',
     '.fdd-dir-up.fdd-open .fdd-card{box-shadow:0 -14px 34px rgba(0,0,0,.45)}',
     '.fdd-dir-up .fdd-head,.fdd-dir-up .fdd-ph{top:auto;bottom:0}',
     '.fdd-dir-up .fdd-chev{top:auto;bottom:calc((var(--fdd-head) - 16px)/2);transform:rotate(180deg)}',
-    '.fdd-dir-up.fdd-open .fdd-chev{transform:none}',
+    '.fdd-dir-up.fdd-open .fdd-chev{transform:translateY(calc(-1*(var(--fdd-pad) - (var(--fdd-head) - var(--fdd-item-h))/2)))}',
     '.fdd-dir-up .fdd-item{--d:calc(var(--fdd-n) - 1 - var(--i));',
     '--slot:calc(-1*(var(--fdd-pad) + (var(--fdd-n) - 1 - var(--i))*var(--fdd-step)));',
     'top:auto;bottom:0;transform:translateY(calc(var(--slot) + 8px))}',
@@ -137,13 +135,30 @@
     this.setItems(opts.items || [], { index: opts.index, value: opts.value });
   }
 
+  function sameItems(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].value !== b[i].value || a[i].label !== b[i].label || !!a[i].disabled !== !!b[i].disabled) return false;
+    }
+    return true;
+  }
+
   var P = FDDropdown.prototype;
 
   /* ---------- данные ---------- */
   P.setItems = function (items, o) {
     o = o || {};
+    var normItems = (items || []).map(norm);
+    if (sameItems(this._items, normItems)) {
+      var sameIdx;
+      if (o.value !== undefined) sameIdx = this._find(o.value);
+      else if (typeof o.index === 'number') sameIdx = o.index;
+      else sameIdx = this._index;
+      if (sameIdx !== this._index) this._setIndex(sameIdx);
+      return this;
+    }
     this.close();
-    this._items = (items || []).map(norm);
+    this._items = normItems;
     this.list.innerHTML = '';
     var self = this, n = this._items.length;
     this._els = this._items.map(function (it, i) {
@@ -198,6 +213,7 @@
     OPEN.push(this);
     clearTimeout(this._t);
     this._resolveDir();
+    if (this.host) this.host.classList.add('fdd-host-raise', 'fdd-host-open');
     this.root.classList.add('fdd-raise', 'fdd-open');
     this.head.setAttribute('aria-expanded', 'true');
     this._kbd = this._index; this._mark();
@@ -231,11 +247,16 @@
   P.close = function () {
     if (!this.isOpen) return this;
     var self = this;
+    if (this.host) this.host.classList.remove('fdd-host-open');
     this.root.classList.remove('fdd-open');
     this.head.setAttribute('aria-expanded', 'false');
     this._kbd = -1; this._mark();
     OPEN.splice(OPEN.indexOf(this), 1);
-    this._t = setTimeout(function () { self.root.classList.remove('fdd-raise'); }, UP_MS);
+    clearTimeout(this._t);
+    this._t = setTimeout(function () {
+      self.root.classList.remove('fdd-raise');
+      if (self.host) self.host.classList.remove('fdd-host-raise');
+    }, UP_MS);
     this._emit('close');
     return this;
   };
@@ -244,8 +265,10 @@
   P._pick = function (i) {
     var it = this._items[i];
     if (!it || it.disabled) return;
-    this.select(i);
+    var changed = i !== this._index;
+    this._setIndex(i);
     this.close();
+    if (changed) this._emit('change');
     this.head.focus({ preventScroll: true });
   };
 
@@ -299,6 +322,7 @@
   P.destroy = function () {
     this.close();
     clearTimeout(this._t);
+    if (this.host) this.host.classList.remove('fdd-host-raise', 'fdd-host-open');
     document.removeEventListener('pointerdown', this._onDoc);
     if (this.root.parentNode) this.root.parentNode.removeChild(this.root);
   };
@@ -327,5 +351,10 @@
   };
 
   FDDropdown.default = FDDropdown;
-  return FDDropdown;
-});
+
+  if (typeof window !== 'undefined') {
+    window.FDDropdown = FDDropdown; // TODO(stage5-1) удалить
+  }
+
+  export { FDDropdown };
+  export default FDDropdown;

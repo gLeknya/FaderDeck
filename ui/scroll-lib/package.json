@@ -9,7 +9,7 @@
     "./styles/*": "./styles/*"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test ../../tests/scroll-lib/*.test.js",
     "demo": "node scripts/serve.js"
   },
   "license": "MIT"

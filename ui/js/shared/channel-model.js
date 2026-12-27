@@ -1,4 +1,3 @@
-(function initSharedChannelModel(window) {
   const CHANNEL_BUTTON_ACTION_TYPES = Object.freeze({
     none: 'none',
     mute: 'mute',
@@ -501,7 +500,7 @@
     };
   }
 
-  window.channelModel = Object.freeze({
+  export const channelModel = Object.freeze({
     CHANNEL_BUTTON_ACTION_TYPES,
     CHANNEL_BUTTON_INDICATOR_TYPES,
     CHANNEL_BUTTON_INDICATOR_BEHAVIORS,
@@ -539,4 +538,52 @@
     normalizeChannelButtonPlacement,
     cloneChannelEntity
   });
-})(window);
+
+  export function normalizeVolumeValue(value) {
+    const clamped = Math.max(0, Math.min(100, Number(value) || 0));
+    return Math.round(clamped * 1000) / 1000;
+  }
+
+  export {
+    CHANNEL_BUTTON_ACTION_TYPES,
+    CHANNEL_BUTTON_INDICATOR_TYPES,
+    CHANNEL_BUTTON_INDICATOR_BEHAVIORS,
+    CHANNEL_BUTTON_CONTENT_MODES,
+    CHANNEL_BUTTON_META_MODES,
+    CHANNEL_BUTTON_INTERACTION_MODES,
+    CHANNEL_TARGET_MODES,
+    CHANNEL_DEVICE_TARGET_FLOWS,
+    CHANNEL_BUTTON_ICON_KEYS,
+    DEFAULT_CHANNEL_BUTTON_ACTION_VALUE,
+    MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+    MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+    DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+    normalizeChannelButtonKey,
+    normalizeChannelButtonPath,
+    normalizeChannelButtonDeviceId,
+    normalizeChannelButtonIndicatorThreshold,
+    normalizeChannelButtonMode,
+    normalizeChannelButtonIndicatorBehavior,
+    resolveLegacyIndicatorMode,
+    createDefaultChannelCustomSettings,
+    cloneButtonEntity,
+    createChannelTarget,
+    createChannelDeviceTarget,
+    cloneChannelTarget,
+    cloneChannelDeviceTarget,
+    normalizeChannelTargets,
+    normalizeChannelTargetMode,
+    normalizeChannelDeviceTargetFlow,
+    normalizeChannelDeviceTargets,
+    normalizeChannelFocusExclusions,
+    cloneChannelCustomSettings,
+    normalizeChannelConfiguredFlag,
+    normalizeChannelTitleIconState,
+    normalizeChannelButtonPlacement,
+    cloneChannelEntity
+  };
+
+  if (typeof window !== 'undefined') {
+    window.channelModel = channelModel; // TODO(stage5-1) удалить
+    window.normalizeVolumeValue = normalizeVolumeValue; // TODO(stage5-1) удалить
+  }

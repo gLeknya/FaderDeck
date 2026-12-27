@@ -1,3 +1,5 @@
+import { languageStorage } from './adapters/language-storage.js';
+
 const TRANSLATIONS = Object.freeze({
   ru: {
     toolbar: {
@@ -687,7 +689,6 @@ const TRANSLATIONS = Object.freeze({
 });
 
 const DEFAULT_LANGUAGE = 'ru';
-const languageStorage = window.languageStorage;
 let currentLanguage = DEFAULT_LANGUAGE;
 
 function getNestedValue(source, path) {
@@ -772,4 +773,39 @@ function setLanguage(language, options = {}) {
 }
 
 currentLanguage = getInitialLanguage();
-document.documentElement.lang = currentLanguage;
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = currentLanguage;
+}
+
+export {
+  TRANSLATIONS,
+  t,
+  applyTranslations,
+  setLanguage,
+  getCurrentLanguage,
+  getSupportedLanguage,
+  getInitialLanguage
+};
+
+if (typeof window !== 'undefined') {
+  window.i18n = {
+    t,
+    applyTranslations,
+    setLanguage,
+    getCurrentLanguage,
+    getSupportedLanguage
+  };
+  window.t = t; // TODO(stage5-1) удалить
+  window.applyTranslations = applyTranslations; // TODO(stage5-1) удалить
+  window.setLanguage = setLanguage; // TODO(stage5-1) удалить
+  window.getCurrentLanguage = getCurrentLanguage; // TODO(stage5-1) удалить
+}
+
+export default {
+  t,
+  applyTranslations,
+  setLanguage,
+  getCurrentLanguage,
+  getSupportedLanguage
+};
+

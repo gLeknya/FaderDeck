@@ -1,31 +1,41 @@
-(function initCompositionRoot(window) {
-  function safeInitializeApplication() {
-    const appShell = window.appShell;
+import { appShell } from '../app.js';
+import { createSwitch } from '../fd-switch.js';
 
-    if (
-      !appShell ||
-      typeof appShell.initialize !== 'function' ||
-      typeof window.createSwitch !== 'function'
-    ) {
-      window.setTimeout(safeInitializeApplication, 50);
-      return;
-    }
+let appStarted = false;
 
-    try {
-      if (appShell.getApi?.()) {
-        appShell.initialize();
-        return;
-      }
-    } catch (error) {
-      console.error(error);
-    }
-
-    window.setTimeout(safeInitializeApplication, 200);
+export function startApplication() {
+  if (appStarted) {
+    return;
   }
+  appStarted = true;
 
-  window.compositionRoot = Object.freeze({
-    start: safeInitializeApplication
-  });
+  try {
+    if (appShell && typeof appShell.initialize === 'function') {
+      appShell.initialize();
+    }
+  } catch (error) {
+    console.error('Failed to initialize application in compositionRoot:', error);
+  }
+}
 
-  window.setTimeout(safeInitializeApplication, 300);
-})(window);
+export const compositionRoot = Object.freeze({
+  start: startApplication
+});
+
+// TODO(stage5-1) удалить
+window.compositionRoot = compositionRoot;
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!appStarted) startApplication();
+    });
+  } else {
+    // Run asynchronously to allow microtasks to settle
+    queueMicrotask(() => {
+      if (!appStarted) startApplication();
+    });
+  }
+}
+
+export default compositionRoot;

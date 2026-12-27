@@ -1,21 +1,50 @@
-(function initUiActions(window) {
-  function patchUiSettings(patch, meta = {}) {
-    return (
-      window.patchUiSettingsState?.(patch, {
-        source: 'ui-actions',
-        ...(meta || {})
-      }) || null
-    );
-  }
+import {
+  patchUiSettingsState,
+  patchUiMenuState,
+  getIsMenuOpenState,
+  getActiveMenuTabState,
+  getAdvancedModeEnabledState,
+  getDeveloperModeEnabledState,
+  subscribeUiState,
+  getCloseToTrayEnabledState,
+  getAutoUpdateEnabledState,
+  getInstallBetaVersionsState,
+  getFaderInterpolationEnabledState,
+  getSoftTakeoverEnabledState,
+  getProfileToolbarSwitcherEnabledState,
+  getVolumeHudEnabledState,
+  getVolumeHudOrientationState,
+  getVolumeHudShowIconState,
+  getVolumeHudShowTitleState,
+  getVolumeHudShowSubtitleState,
+  getVolumeHudShowPercentState,
+  getVolumeHudShowMeterState,
+  getMediaControllerVisibleState,
+  getShowFractionalNumbersState,
+  getShowFractionalOnlyLowState,
+  getVolumeCurveEnabledState
+} from '../state/ui-store.js';
+import { faderDeck } from '../adapters/tauri-bridge.js';
+import { t } from '../i18n.js';
+import { showToast } from '../toasts.js';
 
-  function patchUiMenu(patch, meta = {}) {
-    return (
-      window.patchUiMenuState?.(patch, {
-        source: 'ui-actions',
-        ...(meta || {})
-      }) || null
-    );
-  }
+export function patchUiSettings(patch, meta = {}) {
+  return (
+    patchUiSettingsState?.(patch, {
+      source: 'ui-actions',
+      ...(meta || {})
+    }) || null
+  );
+}
+
+export function patchUiMenu(patch, meta = {}) {
+  return (
+    patchUiMenuState?.(patch, {
+      source: 'ui-actions',
+      ...(meta || {})
+    }) || null
+  );
+}
 
   function openMainMenu(meta = {}) {
     return patchUiMenu(
@@ -479,8 +508,61 @@
     );
   }
 
-  window.uiActions = {
+  export const uiActions = {
     patchUiSettings,
+    patchUiMenu,
+    openMainMenu,
+    closeMainMenu,
+    toggleMainMenu,
+    setActiveMenuTab,
+    toggleMainMenuTab,
+    setAdvancedMode,
+    toggleAdvancedMode,
+    setDeveloperMode,
+    toggleDeveloperMode,
+    watchDeveloperModeDebugPanel,
+    setCloseToTrayEnabled,
+    toggleCloseToTrayEnabled,
+    setAutoUpdateEnabled,
+    toggleAutoUpdateEnabled,
+    setInstallBetaVersions,
+    toggleInstallBetaVersions,
+    setFaderInterpolationEnabled,
+    toggleFaderInterpolation,
+    setSoftTakeoverEnabled,
+    toggleSoftTakeover,
+    setSoftTakeoverThreshold,
+    setProfileToolbarSwitcherEnabled,
+    toggleProfileToolbarSwitcher,
+    setVolumeHudEnabled,
+    toggleVolumeHud,
+    setVolumeHudPosition,
+    setVolumeHudOrientation,
+    toggleVolumeHudOrientation,
+    setVolumeHudShowIcon,
+    toggleVolumeHudShowIcon,
+    setVolumeHudShowTitle,
+    toggleVolumeHudShowTitle,
+    setVolumeHudShowSubtitle,
+    toggleVolumeHudShowSubtitle,
+    setVolumeHudShowPercent,
+    toggleVolumeHudShowPercent,
+    setVolumeHudShowMeter,
+    toggleVolumeHudShowMeter,
+    setMediaControllerVisible,
+    setMediaControllerTargetAppId,
+    toggleMediaControllerVisible,
+    setShowFractionalNumbers,
+    toggleShowFractionalNumbers,
+    setShowFractionalOnlyLow,
+    toggleShowFractionalOnlyLow,
+    setVolumeCurveEnabled,
+    toggleVolumeCurve,
+    setVolumeCurveType,
+    setVolumeCurveAmount
+  };
+
+  export {
     openMainMenu,
     closeMainMenu,
     toggleMainMenu,
@@ -534,4 +616,8 @@
 
   // Auto-start developer-mode → debug panel watcher after store is initialized
   watchDeveloperModeDebugPanel();
-})(window);
+
+  // TODO(stage5-1) удалить
+  window.uiActions = uiActions;
+
+  export default uiActions;

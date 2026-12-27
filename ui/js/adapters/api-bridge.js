@@ -1,17 +1,28 @@
-(function initApiBridge(window) {
-  function getApi() {
-    return window.faderDeck || window.pywebview?.api || null;
-  }
+import { faderDeck } from './tauri-bridge.js';
 
-  window.apiBridge = Object.freeze({
-    getApi,
-    hasLegacyBridge() {
-      return Boolean(window.pywebview?.api);
-    },
-    hasModernBridge() {
-      return Boolean(window.faderDeck);
-    }
-  });
+export function getApi() {
+  return faderDeck || (typeof window !== 'undefined' ? (window.faderDeck || window.pywebview?.api) : null);
+}
 
-  window.getNativeApi = getApi;
-})(window);
+export function hasLegacyBridge() {
+  return typeof window !== 'undefined' && Boolean(window.pywebview?.api);
+}
+
+export function hasModernBridge() {
+  return Boolean(faderDeck || (typeof window !== 'undefined' && window.faderDeck));
+}
+
+export const apiBridge = Object.freeze({
+  getApi,
+  hasLegacyBridge,
+  hasModernBridge
+});
+
+export const getNativeApi = getApi;
+
+if (typeof window !== 'undefined') {
+  window.apiBridge = apiBridge; // TODO(stage5-1) удалить
+  window.getNativeApi = getNativeApi; // TODO(stage5-1) удалить
+}
+
+export default apiBridge;

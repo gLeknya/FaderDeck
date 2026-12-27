@@ -1,4 +1,3 @@
-(function initModalManager(globalScope) {
   const registry = new Map();
   const modalSessionState = {
     activeModalId: null
@@ -245,7 +244,7 @@
     closeModal(activeEntry.id, { reason: 'escape' });
   });
 
-  globalScope.modalManager = {
+  export const modalManager = {
     register: registerModal,
     open: openModal,
     close: closeModal,
@@ -255,12 +254,23 @@
     getRegisteredModal: getEntry
   };
 
-  globalScope.registerModal = registerModal;
-  globalScope.openModal = openModal;
-  globalScope.closeModal = closeModal;
-  globalScope.closeActiveModal = closeActiveModal;
-  globalScope.getActiveModalId = () => modalSessionState.activeModalId;
-  globalScope.getModalSessionState = () => ({
-    activeModalId: modalSessionState.activeModalId
-  });
-})(window);
+  export {
+    registerModal,
+    openModal,
+    closeModal,
+    closeActiveModal
+  };
+
+  if (typeof window !== 'undefined') {
+    window.modalManager = modalManager; // TODO(stage5-1) удалить
+    window.registerModal = registerModal; // TODO(stage5-1) удалить
+    window.openModal = openModal; // TODO(stage5-1) удалить
+    window.closeModal = closeModal; // TODO(stage5-1) удалить
+    window.closeActiveModal = closeActiveModal; // TODO(stage5-1) удалить
+    window.getActiveModalId = () => modalSessionState.activeModalId; // TODO(stage5-1) удалить
+    window.getModalSessionState = () => ({ // TODO(stage5-1) удалить
+      activeModalId: modalSessionState.activeModalId
+    });
+  }
+
+  export default modalManager;

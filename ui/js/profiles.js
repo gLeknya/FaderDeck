@@ -1,10 +1,19 @@
+import { profileService as serviceInstance } from './profiles/profile-service.js';
+import { showToast, showChoiceToast } from './toasts.js';
+import { t } from './i18n.js';
+import { FDDropdown } from './fd-dropdown.js';
+import {
+  getProfileToolbarSwitcherEnabledState,
+  subscribeUiState
+} from './state/ui-store.js';
+
 let profileEditingState = null;
 let draggedProfileName = null;
 let profileUiInitialized = false;
 let profileRuntimeSyncInitialized = false;
 
 function getProfileService() {
-  return window.profileService || null;
+  return serviceInstance || window.profileService || null;
 }
 
 function requireProfileService() {
@@ -83,7 +92,9 @@ function syncToolbarProfilePickerVisibility() {
   const isEnabled =
     typeof isToolbarProfilePickerEnabled === 'function'
       ? isToolbarProfilePickerEnabled()
-      : true;
+      : (typeof window !== 'undefined' && typeof window.isToolbarProfilePickerEnabled === 'function'
+         ? window.isToolbarProfilePickerEnabled()
+         : true);
   picker.classList.toggle('hidden', !isEnabled);
 }
 
@@ -724,7 +735,7 @@ async function initProfilesUi() {
 function createFolderIconMarkup() {
   return `
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9L11 6H18.5A2.5 2.5 0 0 1 21 8.5V16.5A2.5 2.5 0 0 1 18.5 19H5.5A2.5 2.5 0 0 1 3 16.5V6.5Z"></path>
+      <path d="M3.75 7.5A2.25 2.25 0 0 1 6 5.25H9.5L11.5 7.5H18A2.25 2.25 0 0 1 20.25 9.75V16.75A2.25 2.25 0 0 1 18 19H6A2.25 2.25 0 0 1 3.75 16.75V7.5Z"></path>
     </svg>
   `;
 }
@@ -732,7 +743,9 @@ function createFolderIconMarkup() {
 function createUploadIconMarkup() {
   return `
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3L17 8H14V14H10V8H7L12 3ZM5 16H19V20H5V16Z"></path>
+      <path d="M12 15.5V4.5"></path>
+      <path d="M7.5 9L12 4.5L16.5 9"></path>
+      <path d="M4.5 16V17.75A2.25 2.25 0 0 0 6.75 20H17.25A2.25 2.25 0 0 0 19.5 17.75V16"></path>
     </svg>
   `;
 }
@@ -740,7 +753,26 @@ function createUploadIconMarkup() {
 function createDeleteIconMarkup() {
   return `
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 4H15L16 6H20V8H4V6H8L9 4ZM7 10H9V18H7V10ZM11 10H13V18H11V10ZM15 10H17V18H15V10Z"></path>
+      <path d="M4.5 6.75H19.5"></path>
+      <path d="M9 6.75V5A1.5 1.5 0 0 1 10.5 3.5H13.5A1.5 1.5 0 0 1 15 5V6.75"></path>
+      <path d="M6.75 6.75L7.6 18.25A2 2 0 0 0 9.6 20H14.4A2 2 0 0 0 16.4 18.25L17.25 6.75"></path>
+      <path d="M10.25 11V16"></path>
+      <path d="M13.75 11V16"></path>
     </svg>
   `;
 }
+
+export {
+  initProfilesUi,
+  renderProfilesPanel,
+  syncToolbarProfileSelect,
+  refreshProfilesLanguage,
+  syncToolbarProfilePickerVisibility
+};
+
+// TODO(stage5-1) удалить
+window.initProfilesUi = initProfilesUi;
+window.renderProfilesPanel = renderProfilesPanel;
+window.syncToolbarProfileSelect = syncToolbarProfileSelect;
+window.refreshProfilesLanguage = refreshProfilesLanguage;
+window.syncToolbarProfilePickerVisibility = syncToolbarProfilePickerVisibility;

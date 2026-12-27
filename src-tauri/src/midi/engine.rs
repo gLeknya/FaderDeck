@@ -1,12 +1,10 @@
 use super::learn::MidiLearnManager;
-use super::parser::{parse_midi_message, MidiParsedMessage};
 use super::router::MidiRouter;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MidiPortInfo {
@@ -38,7 +36,12 @@ impl MidiEngine {
     }
 
     pub fn set_app_handle(&self, handle: AppHandle) {
-        *self.app_handle.lock() = Some(handle);
+        *self.app_handle.lock() = Some(handle.clone());
+        crate::audio::worker::get_audio_worker().attach_midi(
+            Arc::clone(&self.router),
+            Arc::clone(&self.learn),
+            handle,
+        );
     }
 
     pub fn router(&self) -> &Arc<MidiRouter> {
@@ -81,6 +84,7 @@ impl MidiEngine {
         // Drop existing connection
         *self.input_connection.lock() = None;
         *self.selected_input_id.lock() = None;
+        crate::audio::worker::get_audio_worker().set_selected_port_id(None);
 
         let trimmed = port_name.trim();
         if trimmed.is_empty() || trimmed == "__disabled__" {
@@ -120,6 +124,7 @@ impl MidiEngine {
             Ok(c) => {
                 *self.input_connection.lock() = Some(c);
                 *self.selected_input_id.lock() = Some(trimmed.to_string());
+                crate::audio::worker::get_audio_worker().set_selected_port_id(Some(trimmed.to_string()));
                 true
             }
             Err(_) => false,
@@ -163,6 +168,19 @@ impl MidiEngine {
         }
     }
 
+    pub fn send_output_batch(&self, messages: &[Vec<u8>]) -> usize {
+        let mut conn = self.output_connection.lock();
+        let mut count = 0;
+        if let Some(ref mut c) = *conn {
+            for msg in messages {
+                if c.send(msg).is_ok() {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
     pub fn send_output_bytes(&self, bytes: &[u8]) -> bool {
         let mut conn = self.output_connection.lock();
         if let Some(ref mut c) = *conn {
@@ -172,56 +190,8 @@ impl MidiEngine {
         }
     }
 
+    #[inline(always)]
     fn handle_incoming_midi_bytes(&self, bytes: &[u8]) {
-        if bytes.is_empty() {
-            return;
-        }
-
-        // Filter MIDI Realtime bytes (0xF8 Timing Clock, 0xFE Active Sensing)
-        if bytes.len() == 1 && (bytes[0] == 0xF8 || bytes[0] == 0xFE) {
-            return;
-        }
-
-        let parsed = parse_midi_message(bytes);
-
-        // 1. Direct hardware routing for sub-millisecond volume control
-        match parsed {
-            Some(MidiParsedMessage::ControlChange {
-                channel,
-                control,
-                normalized_value,
-                ..
-            }) => {
-                self.router.handle_control_change(channel, control, normalized_value);
-            }
-            Some(MidiParsedMessage::PitchBend {
-                channel,
-                normalized_value,
-                ..
-            }) => {
-                self.router.handle_pitch_bend(channel, normalized_value);
-            }
-            _ => {}
-        }
-
-        // 2. MIDI Learn handling
-        if let Some(ref p) = parsed {
-            if let Some(learned) = self.learn.process_message(p) {
-                if let Some(ref app) = *self.app_handle.lock() {
-                    let _ = app.emit("midi:learned", learned);
-                }
-            }
-        }
-
-        // 3. Emit message to Tauri frontend for WebMIDI compatibility & UI animation
-        if let Some(ref app) = *self.app_handle.lock() {
-            let port_id = self.selected_input_id.lock().clone();
-            let payload = json!({
-                "raw": bytes,
-                "parsed": parsed,
-                "portId": port_id
-            });
-            let _ = app.emit("midi:message", payload);
-        }
+        crate::audio::worker::get_audio_worker().on_incoming_midi_bytes(bytes);
     }
 }

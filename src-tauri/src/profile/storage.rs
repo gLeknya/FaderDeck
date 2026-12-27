@@ -1,11 +1,22 @@
 use super::models::{ProfileListItem, ProfileOperationResult};
+use parking_lot::Mutex;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MetaCacheKey {
+    pub path: PathBuf,
+    pub mtime_ms: u128,
+    pub size: u64,
+}
+
 pub struct ProfileStorage {
     base_dir: PathBuf,
+    meta_cache: Mutex<HashMap<MetaCacheKey, Value>>,
 }
 
 impl Default for ProfileStorage {
@@ -19,12 +30,22 @@ impl ProfileStorage {
         let base_dir = resolve_profiles_dir();
         let _ = fs::create_dir_all(&base_dir);
         migrate_legacy_profiles(&base_dir);
-        Self { base_dir }
+        Self {
+            base_dir,
+            meta_cache: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn with_base_dir(base_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&base_dir);
-        Self { base_dir }
+        Self {
+            base_dir,
+            meta_cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn invalidate_meta_cache(&self) {
+        self.meta_cache.lock().clear();
     }
 
     pub fn get_profiles_directory(&self) -> String {
@@ -68,6 +89,16 @@ impl ProfileStorage {
     pub fn get_profile_path(&self, name: &str) -> PathBuf {
         let safe_name = Self::normalize_profile_name(name);
         self.base_dir.join(format!("{}.json", safe_name))
+    }
+
+    pub fn get_profile_bak_path(&self, name: &str) -> PathBuf {
+        let safe_name = Self::normalize_profile_name(name);
+        self.base_dir.join(format!("{}.json.bak", safe_name))
+    }
+
+    pub fn get_profile_tmp_path(&self, name: &str) -> PathBuf {
+        let safe_name = Self::normalize_profile_name(name);
+        self.base_dir.join(format!("{}.json.tmp", safe_name))
     }
 
     pub fn get_unique_profile_name(&self, name: &str, exclude: Option<&str>) -> String {
@@ -232,42 +263,128 @@ impl ProfileStorage {
     pub fn save_profile(&self, name: &str, data: Value) -> ProfileOperationResult {
         let safe_name = Self::normalize_profile_name(name);
         let path = self.get_profile_path(&safe_name);
+        let tmp_path = self.get_profile_tmp_path(&safe_name);
+        let bak_path = self.get_profile_bak_path(&safe_name);
         let normalized = self.normalize_profile(data, &safe_name);
 
-        match serde_json::to_string_pretty(&normalized) {
-            Ok(json_str) => match fs::write(&path, json_str) {
-                Ok(_) => {
-                    let mut res = ProfileOperationResult::ok();
-                    res.name = Some(safe_name);
-                    res.path = Some(path.to_string_lossy().to_string());
-                    res
-                }
-                Err(e) => ProfileOperationResult::err(format!("Failed to write profile: {}", e)),
-            },
-            Err(e) => ProfileOperationResult::err(format!("Serialization error: {}", e)),
+        let json_str = match serde_json::to_string_pretty(&normalized) {
+            Ok(s) => s,
+            Err(e) => return ProfileOperationResult::err(format!("Serialization error: {}", e)),
+        };
+
+        // 1. Write to temporary file with flush & sync_all
+        let write_tmp_res = (|| -> std::io::Result<()> {
+            let mut file = fs::File::create(&tmp_path)?;
+            file.write_all(json_str.as_bytes())?;
+            file.flush()?;
+            file.sync_all()?;
+            Ok(())
+        })();
+
+        if let Err(e) = write_tmp_res {
+            let _ = fs::remove_file(&tmp_path);
+            return ProfileOperationResult::err(format!("Failed to write tmp profile: {}", e));
         }
+
+        // 2. Before replacing, save previous working version as .bak
+        if path.exists() {
+            let _ = fs::copy(&path, &bak_path);
+        }
+
+        // 3. Atomically rename tmp file over target
+        if let Err(e) = fs::rename(&tmp_path, &path) {
+            return ProfileOperationResult::err(format!("Failed to commit profile: {}", e));
+        }
+
+        self.invalidate_meta_cache();
+
+        let mut res = ProfileOperationResult::ok();
+        res.name = Some(safe_name);
+        res.path = Some(path.to_string_lossy().to_string());
+        res
     }
 
     pub fn load_profile(&self, name: &str) -> ProfileOperationResult {
         let safe_name = Self::normalize_profile_name(name);
         let path = self.get_profile_path(&safe_name);
+        let bak_path = self.get_profile_bak_path(&safe_name);
+        let tmp_path = self.get_profile_tmp_path(&safe_name);
 
-        if !path.exists() {
-            return ProfileOperationResult::err("Profile not found");
+        fn try_parse(p: &Path) -> Result<Value, String> {
+            let content = fs::read_to_string(p).map_err(|e| format!("Read error: {}", e))?;
+            serde_json::from_str::<Value>(&content).map_err(|e| format!("Parse error: {}", e))
         }
 
-        match fs::read_to_string(&path) {
-            Ok(content) => match serde_json::from_str::<Value>(&content) {
+        // 1. Primary path check
+        if path.exists() {
+            match try_parse(&path) {
                 Ok(val) => {
                     let normalized = self.normalize_profile(val, &safe_name);
                     let mut res = ProfileOperationResult::ok();
                     res.data = Some(normalized);
-                    res
+                    return res;
                 }
-                Err(e) => ProfileOperationResult::err(format!("Parse error: {}", e)),
-            },
-            Err(e) => ProfileOperationResult::err(format!("Read error: {}", e)),
+                Err(err) => {
+                    let timestamp = chrono_like_now().replace(':', "-");
+                    let corrupt_path = self.base_dir.join(format!("{}.json.corrupt-{}", safe_name, timestamp));
+                    eprintln!(
+                        "[profile] Profile file {:?} is corrupt ({}). Preserving as {:?} and attempting recovery...",
+                        path, err, corrupt_path
+                    );
+                    let _ = fs::rename(&path, &corrupt_path);
+                }
+            }
         }
+
+        // 2. Fallback to .bak
+        if bak_path.exists() {
+            match try_parse(&bak_path) {
+                Ok(val) => {
+                    eprintln!(
+                        "[profile] Successfully recovered profile {:?} from backup {:?}",
+                        safe_name, bak_path
+                    );
+                    let normalized = self.normalize_profile(val, &safe_name);
+                    let _ = fs::copy(&bak_path, &path);
+                    self.invalidate_meta_cache();
+                    let mut res = ProfileOperationResult::ok();
+                    res.data = Some(normalized);
+                    return res;
+                }
+                Err(err) => {
+                    eprintln!(
+                        "[profile] Backup file {:?} is unreadable ({}).",
+                        bak_path, err
+                    );
+                }
+            }
+        }
+
+        // 3. Fallback to .tmp
+        if tmp_path.exists() {
+            match try_parse(&tmp_path) {
+                Ok(val) => {
+                    eprintln!(
+                        "[profile] Successfully recovered profile {:?} from temp file {:?}",
+                        safe_name, tmp_path
+                    );
+                    let normalized = self.normalize_profile(val, &safe_name);
+                    let _ = fs::rename(&tmp_path, &path);
+                    self.invalidate_meta_cache();
+                    let mut res = ProfileOperationResult::ok();
+                    res.data = Some(normalized);
+                    return res;
+                }
+                Err(err) => {
+                    eprintln!(
+                        "[profile] Temp file {:?} is unreadable ({}).",
+                        tmp_path, err
+                    );
+                }
+            }
+        }
+
+        ProfileOperationResult::err("Profile not found")
     }
 
     pub fn list_profiles(&self) -> ProfileOperationResult {
@@ -287,24 +404,43 @@ impl ProfileStorage {
             let path = entry.path();
             if path.extension().and_then(|s| s.to_str()) == Some("json") {
                 let file_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                let modified = entry
-                    .metadata()
-                    .and_then(|m| m.modified())
+                let metadata = match entry.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                let modified_ms = metadata
+                    .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as f64)
-                    .unwrap_or(0.0);
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                let size = metadata.len();
 
-                let meta = fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|c| serde_json::from_str::<Value>(&c).ok())
-                    .and_then(|v| v.get("meta").cloned())
-                    .unwrap_or_else(|| json!({}));
+                let key = MetaCacheKey {
+                    path: path.clone(),
+                    mtime_ms: modified_ms,
+                    size,
+                };
+
+                let meta = {
+                    let mut cache = self.meta_cache.lock();
+                    if let Some(cached_meta) = cache.get(&key) {
+                        cached_meta.clone()
+                    } else {
+                        let parsed_meta = fs::read_to_string(&path)
+                            .ok()
+                            .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+                            .and_then(|v| v.get("meta").cloned())
+                            .unwrap_or_else(|| json!({}));
+                        cache.insert(key, parsed_meta.clone());
+                        parsed_meta
+                    }
+                };
 
                 profiles.push(ProfileListItem {
                     name: file_name.to_string(),
                     path: path.to_string_lossy().to_string(),
-                    modified,
+                    modified: modified_ms as f64,
                     meta,
                 });
             }
@@ -320,13 +456,18 @@ impl ProfileStorage {
     pub fn delete_profile(&self, name: &str) -> ProfileOperationResult {
         let safe_name = Self::normalize_profile_name(name);
         let path = self.get_profile_path(&safe_name);
+        let bak_path = self.get_profile_bak_path(&safe_name);
+        let tmp_path = self.get_profile_tmp_path(&safe_name);
 
         if path.exists() {
             if let Err(e) = fs::remove_file(&path) {
                 return ProfileOperationResult::err(format!("Failed to delete: {}", e));
             }
         }
+        let _ = fs::remove_file(&bak_path);
+        let _ = fs::remove_file(&tmp_path);
 
+        self.invalidate_meta_cache();
         ProfileOperationResult::ok()
     }
 
@@ -344,29 +485,22 @@ impl ProfileStorage {
             return ProfileOperationResult::err("Profile already exists");
         }
 
-        let content = match fs::read_to_string(&source_path) {
-            Ok(c) => c,
-            Err(e) => return ProfileOperationResult::err(format!("Cannot read source: {}", e)),
-        };
+        let load_res = self.load_profile(&source_name);
+        if !load_res.success {
+            return ProfileOperationResult::err(load_res.error.unwrap_or_else(|| "Failed to load source profile".to_string()));
+        }
+        let val = load_res.data.unwrap();
 
-        let val = match serde_json::from_str::<Value>(&content) {
-            Ok(v) => v,
-            Err(e) => return ProfileOperationResult::err(format!("Cannot parse source: {}", e)),
-        };
-
-        let normalized = self.normalize_profile(val, &target_name);
-        let json_str = match serde_json::to_string_pretty(&normalized) {
-            Ok(s) => s,
-            Err(e) => return ProfileOperationResult::err(format!("Serialization error: {}", e)),
-        };
-
-        if let Err(e) = fs::write(&target_path, json_str) {
-            return ProfileOperationResult::err(format!("Failed to write target: {}", e));
+        let save_res = self.save_profile(&target_name, val);
+        if !save_res.success {
+            return save_res;
         }
 
-        if source_name != target_name && source_path.exists() {
-            let _ = fs::remove_file(&source_path);
+        if source_name != target_name {
+            let _ = self.delete_profile(&source_name);
         }
+
+        self.invalidate_meta_cache();
 
         let mut res = ProfileOperationResult::ok();
         res.name = Some(target_name);
@@ -620,9 +754,7 @@ mod tests {
         let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let _ = fs::create_dir_all(&temp_dir);
 
-        let storage = ProfileStorage {
-            base_dir: temp_dir.clone(),
-        };
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
 
         let tpl = ProfileStorage::create_profile_template("Test Studio", 2);
         let save_res = storage.save_profile("Test Studio", tpl);
@@ -703,9 +835,7 @@ mod tests {
         let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_gate_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let _ = fs::create_dir_all(&temp_dir);
 
-        let storage = ProfileStorage {
-            base_dir: temp_dir.clone(),
-        };
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
 
         let profile_content = json!({
             "version": 1,
@@ -754,6 +884,147 @@ mod tests {
         let loaded_allowed = storage.load_profile("Allowed Dangerous").data.unwrap();
         let scanned_allowed = scan_profile_scripts(&loaded_allowed);
         assert_eq!(scanned_allowed.len(), 1);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_atomic_save_and_backup() {
+        let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_atomic_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
+
+        // 1. Initial save
+        let mut tpl1 = ProfileStorage::create_profile_template("Atomic Test", 2);
+        tpl1["channels"][0]["title"] = json!("V1 Title");
+        let save_res1 = storage.save_profile("Atomic Test", tpl1);
+        assert!(save_res1.success);
+
+        let primary_path = storage.get_profile_path("Atomic Test");
+        let bak_path = storage.get_profile_bak_path("Atomic Test");
+        let tmp_path = storage.get_profile_tmp_path("Atomic Test");
+
+        assert!(primary_path.exists());
+        assert!(!tmp_path.exists());
+        assert!(!bak_path.exists());
+
+        // 2. Second save (should create .bak with V1 data)
+        let mut tpl2 = ProfileStorage::create_profile_template("Atomic Test", 2);
+        tpl2["channels"][0]["title"] = json!("V2 Title");
+        let save_res2 = storage.save_profile("Atomic Test", tpl2);
+        assert!(save_res2.success);
+
+        assert!(primary_path.exists());
+        assert!(bak_path.exists());
+        assert!(!tmp_path.exists());
+
+        // Check primary has V2
+        let loaded_primary = storage.load_profile("Atomic Test").data.unwrap();
+        assert_eq!(loaded_primary["channels"][0]["title"], "V2 Title");
+
+        // Check bak has V1
+        let bak_content = fs::read_to_string(&bak_path).unwrap();
+        let bak_val: Value = serde_json::from_str(&bak_content).unwrap();
+        assert_eq!(bak_val["channels"][0]["title"], "V1 Title");
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_interrupted_save_recovery_from_tmp() {
+        let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_tmp_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
+
+        // Simulate crash: only .tmp exists, primary .json was never created or was lost
+        let tmp_path = storage.get_profile_tmp_path("Crash Profile");
+        let mut tpl = ProfileStorage::create_profile_template("Crash Profile", 2);
+        tpl["channels"][0]["title"] = json!("Recovered From Tmp");
+        let json_str = serde_json::to_string_pretty(&tpl).unwrap();
+        fs::write(&tmp_path, json_str).unwrap();
+
+        assert!(tmp_path.exists());
+        assert!(!storage.get_profile_path("Crash Profile").exists());
+
+        // Loading should discover .tmp and recover it
+        let load_res = storage.load_profile("Crash Profile");
+        assert!(load_res.success);
+        let loaded = load_res.data.unwrap();
+        assert_eq!(loaded["channels"][0]["title"], "Recovered From Tmp");
+
+        // Primary path should now exist
+        assert!(storage.get_profile_path("Crash Profile").exists());
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_corrupt_profile_recovery_from_bak() {
+        let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_corrupt_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
+
+        // 1. Save V1, then V2 so .bak is created with V1
+        let mut tpl1 = ProfileStorage::create_profile_template("Corrupt Rec", 2);
+        tpl1["channels"][0]["title"] = json!("Working V1");
+        assert!(storage.save_profile("Corrupt Rec", tpl1).success);
+
+        let mut tpl2 = ProfileStorage::create_profile_template("Corrupt Rec", 2);
+        tpl2["channels"][0]["title"] = json!("Working V2");
+        assert!(storage.save_profile("Corrupt Rec", tpl2).success);
+
+        // 2. Corrupt the primary file
+        let primary_path = storage.get_profile_path("Corrupt Rec");
+        fs::write(&primary_path, "MALFORMED JSON {{{{{ not closed").unwrap();
+
+        // 3. Load profile: should detect corruption, preserve corrupt file, and recover from .bak
+        let load_res = storage.load_profile("Corrupt Rec");
+        assert!(load_res.success);
+        let loaded = load_res.data.unwrap();
+        assert_eq!(loaded["channels"][0]["title"], "Working V1");
+
+        // Verify a .corrupt-* file was generated
+        let entries = fs::read_dir(&temp_dir).unwrap();
+        let has_corrupt_file = entries.flatten().any(|e| {
+            e.file_name().to_string_lossy().contains("Corrupt Rec.json.corrupt-")
+        });
+        assert!(has_corrupt_file, "Corrupted file must be preserved with .corrupt- timestamp suffix");
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_meta_cache_in_list_profiles() {
+        let temp_dir = std::env::temp_dir().join(format!("faderdeck_test_cache_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let storage = ProfileStorage::with_base_dir(temp_dir.clone());
+
+        let tpl = ProfileStorage::create_profile_template("Cache Test", 1);
+        assert!(storage.save_profile("Cache Test", tpl).success);
+
+        // Cache initially empty
+        assert_eq!(storage.meta_cache.lock().len(), 0);
+
+        // First list_profiles: reads disk and populates cache
+        let list1 = storage.list_profiles();
+        assert!(list1.success);
+        assert_eq!(list1.profiles.unwrap().len(), 1);
+        assert_eq!(storage.meta_cache.lock().len(), 1);
+
+        // Second list_profiles: hits cache
+        let list2 = storage.list_profiles();
+        assert!(list2.success);
+        assert_eq!(storage.meta_cache.lock().len(), 1);
+
+        // Invalidate on save
+        let mut tpl_updated = ProfileStorage::create_profile_template("Cache Test", 1);
+        tpl_updated["meta"]["title"] = json!("New Meta");
+        assert!(storage.save_profile("Cache Test", tpl_updated).success);
+        assert_eq!(storage.meta_cache.lock().len(), 0);
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

@@ -1,3 +1,37 @@
+import {
+  getChannelsState,
+  findChannelState,
+  subscribeAppState
+} from './state/app-state.js';
+import {
+  getFaderInterpolationEnabledState,
+  getSoftTakeoverEnabledState,
+  getVolumeHudEnabledState,
+  getShowFractionalNumbersState,
+  getShowFractionalOnlyLowState
+} from './state/ui-store.js';
+import { channelActions } from './actions/channel-actions.js';
+import {
+  channelModel,
+  CHANNEL_TARGET_MODES,
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  normalizeVolumeValue
+} from './shared/channel-model.js';
+import { channelTargeting } from './shared/channel-targeting.js';
+import { getApi } from './adapters/api-bridge.js';
+import { faderDeck } from './adapters/tauri-bridge.js';
+import { t } from './i18n.js';
+import { showToast } from './toasts.js';
+import { midiService } from './midi/midi-service.js';
+import { remapChannelFader } from './midi-ui.js';
+import {
+  setChannelVolumeState,
+  setChannelFaderMappingState,
+  createChannelState,
+  removeChannelState
+} from './state/channel-store.js';
+import { MAX_CHANNEL_BUTTONS } from './buttons.js';
+
 let activeFaderDrag = null;
 const CHANNEL_VOLUME_PUSH_DELAY_MS = 4;
 const CHANNEL_INTERPOLATION_STEPS = 4;
@@ -42,8 +76,8 @@ function getChannelById(channelId) {
 }
 
 function getMixerLayoutItems() {
-  return typeof getLayoutItemsByZoneState === 'function'
-    ? getLayoutItemsByZoneState(window.LAYOUT_ZONES?.mixer || 'mixer')
+  return typeof window.getLayoutItemsByZoneState === 'function'
+    ? window.getLayoutItemsByZoneState(window.LAYOUT_ZONES?.mixer || 'mixer')
     : getChannels().map((channel) => ({
         id: `layout-channel-${channel.id}`,
         type: window.LAYOUT_ITEM_TYPES?.channel || 'channel',
@@ -2571,7 +2605,7 @@ function initChannelUiStateSync() {
   channelUiStateSyncInitialized = true;
 }
 
-window.applyChannelVolumeRuntime = function applyChannelVolumeRuntime(
+export function applyChannelVolumeRuntime(
   channelId,
   volume,
   meta = {}
@@ -2580,11 +2614,48 @@ window.applyChannelVolumeRuntime = function applyChannelVolumeRuntime(
     source: 'midi-runtime',
     ...meta
   });
+}
+
+export function isChannelFaderDragActiveRuntime() {
+  return Boolean(activeFaderDrag);
+}
+
+function refreshChannelsLanguage() {
+  renderMixer();
+}
+
+const initChannelPickupUi = setupChannelPickupUi;
+
+export {
+  renderMixer,
+  refreshChannelsLanguage,
+  initChannelUiStateSync,
+  initChannelPickupUi,
+  createChannel,
+  configureChannel,
+  commitChannelAudioRuntimeVolume,
+  getChannelOutputVolume,
+  queueChannelVolumePush,
+  resetChannelVolumePushState,
+  emitChannelVolumeHud,
+  setChannelMuteHoldState,
+  isChannelMuteHoldActive,
+  syncLinkedAppChannelsFromBindingVolume,
+  setChannelCommittedOutputVolume,
+  refreshChannelOutputVolumes,
+  updateFadersFromState,
+  removeChannel,
+  editChannelTitle,
+  getFaderMappingLabel
 };
-window.isChannelFaderDragActiveRuntime =
-  function isChannelFaderDragActiveRuntime() {
-    return Boolean(activeFaderDrag);
-  };
+
+// TODO(stage5-1) удалить
+window.applyChannelVolumeRuntime = applyChannelVolumeRuntime;
+window.isChannelFaderDragActiveRuntime = isChannelFaderDragActiveRuntime;
+window.renderMixer = renderMixer;
+window.refreshChannelsLanguage = refreshChannelsLanguage;
+window.initChannelUiStateSync = initChannelUiStateSync;
+window.initChannelPickupUi = initChannelPickupUi;
 window.createChannel = createChannel;
 window.getChannelOutputVolumeRuntime = getChannelOutputVolume;
 window.commitChannelAudioRuntimeVolumeRuntime = commitChannelAudioRuntimeVolume;
@@ -2597,3 +2668,8 @@ window.queueChannelVolumePushRuntime = queueChannelVolumePush;
 window.resetChannelVolumePushRuntime = resetChannelVolumePushState;
 window.emitChannelVolumeHudRuntime = emitChannelVolumeHud;
 window.configureChannel = configureChannel;
+window.refreshChannelOutputVolumes = refreshChannelOutputVolumes;
+window.updateFadersFromState = updateFadersFromState;
+window.removeChannel = removeChannel;
+window.editChannelTitle = editChannelTitle;
+window.getFaderMappingLabel = getFaderMappingLabel;

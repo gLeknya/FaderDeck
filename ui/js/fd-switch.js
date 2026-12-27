@@ -16,3 +16,9 @@ export function createSwitch({ checked = false, disabled = false, size = '', lab
   wrap.set = (v) => { input.checked = !!v; };
   return wrap;
 }
+
+if (typeof window !== 'undefined') {
+  window.createSwitch = createSwitch; // TODO(stage5-1) удалить
+}
+
+export default createSwitch;

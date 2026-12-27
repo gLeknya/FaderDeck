@@ -1,7 +1,7 @@
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -11,8 +11,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 static CONFIGURED_HWNDS: LazyLock<Mutex<Vec<isize>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-static HUD_TIMER_TX: LazyLock<Mutex<Option<std::sync::mpsc::Sender<()>>>> =
+static HUD_CONTROLLER_TX: LazyLock<Mutex<Option<std::sync::mpsc::Sender<Value>>>> =
     LazyLock::new(|| Mutex::new(None));
+
+pub const HUD_THROTTLE_INTERVAL: Duration = Duration::from_millis(25); // 40 Hz (within 30-60 Hz)
+pub const HUD_AUTOHIDE_DELAY: Duration = Duration::from_millis(1350);
+pub const HUD_FADEOUT_DURATION: Duration = Duration::from_millis(200);
 
 pub fn configure_hud_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("volume-hud") {
@@ -41,92 +45,167 @@ pub fn configure_hud_window(app: &AppHandle) {
     }
 }
 
-pub fn show_volume_hud(app: &AppHandle, payload: Value) {
-    let window = match app.get_webview_window("volume-hud") {
-        Some(w) => w,
-        None => return,
-    };
-
-    configure_hud_window(app);
-
+fn apply_hud_presentation(window: &tauri::WebviewWindow, payload: &Value, current_orientation: &mut String) {
     let orientation = payload
         .get("presentation")
         .and_then(|p| p.get("orientation"))
         .and_then(|o| o.as_str())
         .unwrap_or("horizontal");
 
-    let (logical_width, logical_height) = if orientation == "vertical" {
-        (194.0, 242.0)
-    } else {
-        (328.0, 126.0)
-    };
+    if current_orientation.as_str() != orientation {
+        *current_orientation = orientation.to_string();
+        let (logical_width, logical_height) = if orientation == "vertical" {
+            (194.0, 242.0)
+        } else {
+            (328.0, 126.0)
+        };
 
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let phys_width = (logical_width * scale).round() as u32;
-    let phys_height = (logical_height * scale).round() as u32;
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let phys_width = (logical_width * scale).round() as u32;
+        let phys_height = (logical_height * scale).round() as u32;
 
-    let _ = window.set_size(Size::Physical(PhysicalSize {
-        width: phys_width,
-        height: phys_height,
-    }));
+        let _ = window.set_size(Size::Physical(PhysicalSize {
+            width: phys_width,
+            height: phys_height,
+        }));
 
-    // Center horizontally near bottom
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let screen_size = monitor.size();
-        let bottom_margin = (48.0 * scale).round() as i32;
-        let x = (screen_size.width as i32 - phys_width as i32) / 2;
-        let y = screen_size.height as i32 - phys_height as i32 - bottom_margin;
-        let _ = window.set_position(Position::Physical(PhysicalPosition { x, y }));
+        if let Ok(Some(monitor)) = window.primary_monitor() {
+            let screen_size = monitor.size();
+            let bottom_margin = (48.0 * scale).round() as i32;
+            let x = (screen_size.width as i32 - phys_width as i32) / 2;
+            let y = screen_size.height as i32 - phys_height as i32 - bottom_margin;
+            let _ = window.set_position(Position::Physical(PhysicalPosition { x, y }));
+        }
+    }
+}
+
+fn emit_hud_update(
+    window: &tauri::WebviewWindow,
+    payload: &Value,
+    is_visible: &mut bool,
+    current_orientation: &mut String,
+) {
+    apply_hud_presentation(window, payload, current_orientation);
+    let _ = window.emit("volume-hud:update", payload);
+    if !*is_visible {
+        let _ = window.emit("volume-hud:visibility", serde_json::json!({ "visible": true }));
+        let _ = window.show();
+        *is_visible = true;
+    }
+}
+
+fn ensure_hud_controller_started(app: &AppHandle) -> std::sync::mpsc::Sender<Value> {
+    let mut tx_guard = HUD_CONTROLLER_TX.lock();
+    if let Some(ref tx) = *tx_guard {
+        return tx.clone();
     }
 
-    let _ = window.emit("volume-hud:update", &payload);
-    let _ = window.emit("volume-hud:visibility", serde_json::json!({ "visible": true }));
-    let _ = window.show();
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    *tx_guard = Some(tx.clone());
+    let app_handle = app.clone();
 
-    // Debounce auto-hide using a single persistent timer worker thread (zero thread leaks)
-    {
-        let mut tx_guard = HUD_TIMER_TX.lock();
-        if tx_guard.is_none() {
-            let (tx, rx) = std::sync::mpsc::channel::<()>();
-            *tx_guard = Some(tx);
-            let app_handle = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("hud-throttled-controller".to_string())
+        .spawn(move || {
+            let mut last_emit: Option<Instant> = None;
+            let mut pending_payload: Option<Value> = None;
+            let mut is_visible = false;
+            let mut current_orientation = String::new();
 
-            let _ = std::thread::Builder::new()
-                .name("hud-autohide-timer".to_string())
-                .spawn(move || {
-                    while rx.recv().is_ok() {
-                        // Drain any backlog
-                        while rx.try_recv().is_ok() {}
-
-                        // Debounce delay: wait 1350ms, resetting timer if a newer event arrives
-                        loop {
-                            match rx.recv_timeout(Duration::from_millis(1350)) {
-                                Ok(_) => {
-                                    while rx.try_recv().is_ok() {}
-                                    continue;
-                                }
-                                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            loop {
+                // If we have a pending payload from previous throttle window, wait until throttle interval passes
+                if pending_payload.is_some() {
+                    let elapsed = last_emit.map(|t| t.elapsed()).unwrap_or(HUD_THROTTLE_INTERVAL);
+                    if elapsed < HUD_THROTTLE_INTERVAL {
+                        let wait_time = HUD_THROTTLE_INTERVAL - elapsed;
+                        match rx.recv_timeout(wait_time) {
+                            Ok(new_msg) => {
+                                // Newer payload arrived while throttling - update pending
+                                pending_payload = Some(new_msg);
+                                continue;
                             }
-                        }
-
-                        // Fadeout animation
-                        if let Some(win) = app_handle.get_webview_window("volume-hud") {
-                            let _ = win.emit("volume-hud:visibility", serde_json::json!({ "visible": false }));
-                            match rx.recv_timeout(Duration::from_millis(200)) {
-                                Ok(_) => continue,
-                                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                                    let _ = win.hide();
-                                }
-                                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                                // Throttle window expired! Emit trailing edge
                             }
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                         }
                     }
-                });
-        }
 
-        if let Some(ref tx) = *tx_guard {
-            let _ = tx.send(());
-        }
-    }
+                    // Emit trailing edge payload!
+                    if let Some(payload) = pending_payload.take() {
+                        if let Some(win) = app_handle.get_webview_window("volume-hud") {
+                            configure_hud_window(&app_handle);
+                            emit_hud_update(&win, &payload, &mut is_visible, &mut current_orientation);
+                            last_emit = Some(Instant::now());
+                        }
+                    }
+                    continue;
+                }
+
+                // If no pending payload and HUD is currently visible: wait for either new payload or autohide
+                if is_visible {
+                    match rx.recv_timeout(HUD_AUTOHIDE_DELAY) {
+                        Ok(new_msg) => {
+                            // Check leading edge vs throttle
+                            let elapsed = last_emit.map(|t| t.elapsed()).unwrap_or(HUD_THROTTLE_INTERVAL);
+                            if elapsed >= HUD_THROTTLE_INTERVAL {
+                                if let Some(win) = app_handle.get_webview_window("volume-hud") {
+                                    configure_hud_window(&app_handle);
+                                    emit_hud_update(&win, &new_msg, &mut is_visible, &mut current_orientation);
+                                    last_emit = Some(Instant::now());
+                                }
+                            } else {
+                                pending_payload = Some(new_msg);
+                            }
+                            continue;
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            // Autohide triggered! Start fadeout animation
+                            if let Some(win) = app_handle.get_webview_window("volume-hud") {
+                                let _ = win.emit("volume-hud:visibility", serde_json::json!({ "visible": false }));
+                                match rx.recv_timeout(HUD_FADEOUT_DURATION) {
+                                    Ok(newer_msg) => {
+                                        // Woke up during fadeout!
+                                        if let Some(win) = app_handle.get_webview_window("volume-hud") {
+                                            configure_hud_window(&app_handle);
+                                            emit_hud_update(&win, &newer_msg, &mut is_visible, &mut current_orientation);
+                                            last_emit = Some(Instant::now());
+                                        }
+                                        continue;
+                                    }
+                                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                                        let _ = win.hide();
+                                        is_visible = false;
+                                        last_emit = None;
+                                    }
+                                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                                }
+                            }
+                            continue;
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+
+                // HUD is not visible and no pending payload: block waiting for next message
+                match rx.recv() {
+                    Ok(new_msg) => {
+                        // Leading edge! Emit immediately
+                        if let Some(win) = app_handle.get_webview_window("volume-hud") {
+                            configure_hud_window(&app_handle);
+                            emit_hud_update(&win, &new_msg, &mut is_visible, &mut current_orientation);
+                            last_emit = Some(Instant::now());
+                        }
+                    }
+                    Err(_) => return,
+                }
+            }
+        });
+
+    tx
+}
+
+pub fn show_volume_hud(app: &AppHandle, payload: Value) {
+    let tx = ensure_hud_controller_started(app);
+    let _ = tx.send(payload);
 }

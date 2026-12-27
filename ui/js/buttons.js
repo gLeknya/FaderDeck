@@ -1,5 +1,40 @@
-const MAX_CHANNEL_BUTTONS = 4;
-const MAX_STANDALONE_BUTTONS = 24;
+import {
+  getChannelsState,
+  findChannelState,
+  getStandaloneButtonsState,
+  findStandaloneButtonState,
+  removeStandaloneButtonState,
+  updateStandaloneButtonState,
+  subscribeAppState
+} from './state/app-state.js';
+import {
+  getMediaControllerVisibleState,
+  getMediaControllerTargetAppIdState,
+  subscribeUiState
+} from './state/ui-store.js';
+import { channelActions } from './actions/channel-actions.js';
+import { standaloneButtonActions } from './actions/standalone-button-actions.js';
+import { uiActions } from './actions/ui-actions.js';
+import { channelTargeting } from './shared/channel-targeting.js';
+import { getApi as getBridgeApi } from './adapters/api-bridge.js';
+import { faderDeck } from './adapters/tauri-bridge.js';
+import { t } from './i18n.js';
+import { showToast } from './toasts.js';
+import { midiService } from './midi/midi-service.js';
+import {
+  getChannelButtonState,
+  triggerChannelButtonPressRuntime,
+  setChannelButtonPressedRuntime
+} from './runtime/channel-button-runtime.js';
+import {
+  getStandaloneButtonState,
+  triggerStandaloneButtonPressRuntime,
+  setStandaloneButtonPressedRuntime
+} from './runtime/standalone-button-runtime.js';
+import { FDDropdown } from './fd-dropdown.js';
+
+export const MAX_CHANNEL_BUTTONS = 4;
+export const MAX_STANDALONE_BUTTONS = 24;
 let standaloneButtonsUiStateSyncInitialized = false;
 let buttonModalInitialized = false;
 let standaloneButtonsVisibilitySyncInitialized = false;
@@ -245,8 +280,9 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'speaker') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 10H8L13 6V18L8 14H5Z"></path>
-        <path d="M16 9C17.4 10.2 17.4 13.8 16 15"></path>
+        <path d="M11 5.5L6.5 9.25H4.25A1.25 1.25 0 0 0 3 10.5V13.5A1.25 1.25 0 0 0 4.25 14.75H6.5L11 18.5V5.5Z"></path>
+        <path d="M15.25 9.25A4.25 4.25 0 0 1 15.25 14.75"></path>
+        <path d="M18.25 6.5A8 8 0 0 1 18.25 17.5"></path>
       </svg>
     `;
   }
@@ -254,9 +290,9 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'mute') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 10H8L13 6V18L8 14H5Z"></path>
-        <path d="M16 9L20 15"></path>
-        <path d="M20 9L16 15"></path>
+        <path d="M11 5.5L6.5 9.25H4.25A1.25 1.25 0 0 0 3 10.5V13.5A1.25 1.25 0 0 0 4.25 14.75H6.5L11 18.5V5.5Z"></path>
+        <path d="M15.75 9.25L20.75 14.25"></path>
+        <path d="M20.75 9.25L15.75 14.25"></path>
       </svg>
     `;
   }
@@ -264,9 +300,9 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'layers') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 4L20 8L12 12L4 8Z"></path>
-        <path d="M4 12L12 16L20 12"></path>
-        <path d="M4 16L12 20L20 16"></path>
+        <path d="M12 3.75L20 8L12 12.25L4 8L12 3.75Z"></path>
+        <path d="M4 12.25L12 16.5L20 12.25"></path>
+        <path d="M4 16.5L12 20.5L20 16.5"></path>
       </svg>
     `;
   }
@@ -274,20 +310,20 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'target') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="7"></circle>
-        <circle cx="12" cy="12" r="3"></circle>
-        <path d="M12 2V5"></path>
-        <path d="M12 19V22"></path>
-        <path d="M2 12H5"></path>
-        <path d="M19 12H22"></path>
+        <circle cx="12" cy="12" r="6.75"></circle>
+        <circle cx="12" cy="12" r="2.25"></circle>
+        <path d="M12 2.75V5.25"></path>
+        <path d="M12 18.75V21.25"></path>
+        <path d="M2.75 12H5.25"></path>
+        <path d="M18.75 12H21.25"></path>
       </svg>
     `;
   }
 
-  if (iconKey === 'flash') {
+  if (iconKey === 'flash' || iconKey === 'bolt') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M13 2L6 13H11L10 22L18 10H13Z"></path>
+        <path d="M13.25 2.75L5.75 13H11.5L10.75 21.25L18.25 11H12.5L13.25 2.75Z"></path>
       </svg>
     `;
   }
@@ -295,7 +331,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'play') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 6L18 12L8 18Z"></path>
+        <path d="M7.5 6.25A1 1 0 0 1 9 5.4L18.25 11.15A1 1 0 0 1 18.25 12.85L9 18.6A1 1 0 0 1 7.5 17.75V6.25Z"></path>
       </svg>
     `;
   }
@@ -303,8 +339,8 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'pause') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 6V18"></path>
-        <path d="M16 6V18"></path>
+        <rect x="6.5" y="5.5" width="3.75" height="13" rx="1.4"></rect>
+        <rect x="13.75" y="5.5" width="3.75" height="13" rx="1.4"></rect>
       </svg>
     `;
   }
@@ -312,9 +348,9 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'play-pause') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M7 7L13 12L7 17Z"></path>
-        <path d="M16 7V17"></path>
-        <path d="M19 7V17"></path>
+        <path d="M4.5 7.25A0.85 0.85 0 0 1 5.8 6.55L12.75 11.25A0.9 0.9 0 0 1 12.75 12.75L5.8 17.45A0.85 0.85 0 0 1 4.5 16.75V7.25Z"></path>
+        <path d="M16.25 6.5V17.5"></path>
+        <path d="M19.75 6.5V17.5"></path>
       </svg>
     `;
   }
@@ -322,8 +358,8 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'skip-previous') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 7V17"></path>
-        <path d="M17 7L10.5 12L17 17Z"></path>
+        <path d="M6.25 6.25V17.75"></path>
+        <path d="M18.25 6.5L10.25 12L18.25 17.5V6.5Z"></path>
       </svg>
     `;
   }
@@ -331,8 +367,8 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'skip-next') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M16 7V17"></path>
-        <path d="M7 7L13.5 12L7 17Z"></path>
+        <path d="M5.75 6.5L13.75 12L5.75 17.5V6.5Z"></path>
+        <path d="M17.75 6.25V17.75"></path>
       </svg>
     `;
   }
@@ -340,7 +376,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'stop') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="7" y="7" width="10" height="10" rx="2" ry="2"></rect>
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2.5"></rect>
       </svg>
     `;
   }
@@ -348,8 +384,8 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'rewind') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M11.5 7L5 12L11.5 17Z"></path>
-        <path d="M19 7L12.5 12L19 17Z"></path>
+        <path d="M11.25 6.75L4.5 12L11.25 17.25V6.75Z"></path>
+        <path d="M19.5 6.75L12.75 12L19.5 17.25V6.75Z"></path>
       </svg>
     `;
   }
@@ -357,8 +393,8 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'fast-forward') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 7L11.5 12L5 17Z"></path>
-        <path d="M12.5 7L19 12L12.5 17Z"></path>
+        <path d="M4.5 6.75L11.25 12L4.5 17.25V6.75Z"></path>
+        <path d="M12.75 6.75L19.5 12L12.75 17.25V6.75Z"></path>
       </svg>
     `;
   }
@@ -366,11 +402,11 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'shuffle') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4.5 7H6.5C8.6 7 10 7.7 11.1 8.9L19.5 17"></path>
-        <path d="M16.5 7H19.5V10"></path>
-        <path d="M19.5 7L14.7 11.8"></path>
-        <path d="M4.5 17H6.5C8.6 17 10 16.3 11.1 15.1L12.7 13.5"></path>
-        <path d="M16.5 14H19.5V17"></path>
+        <path d="M16.5 4.25L19.75 7.5L16.5 10.75"></path>
+        <path d="M16.5 13.25L19.75 16.5L16.5 19.75"></path>
+        <path d="M4.25 7.5H7.25A3.25 3.25 0 0 1 9.85 8.8L14.15 15.2A3.25 3.25 0 0 0 16.75 16.5H19.75"></path>
+        <path d="M4.25 16.5H7.25A3.25 3.25 0 0 0 9.85 15.2L10.8 13.8"></path>
+        <path d="M13.2 10.2L14.15 8.8A3.25 3.25 0 0 1 16.75 7.5H19.75"></path>
       </svg>
     `;
   }
@@ -378,8 +414,10 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'repeat') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 4.5C15.9 4.5 19 7.6 19 11.5C19 15.4 15.9 18.5 12 18.5C9.1 18.5 6.6 16.8 5.5 14.3"></path>
-        <path d="M9.5 4.5H12.8V7.8"></path>
+        <path d="M16.25 4.25L19.25 7.25L16.25 10.25"></path>
+        <path d="M4.75 11.75V10.5A3.25 3.25 0 0 1 8 7.25H19.25"></path>
+        <path d="M7.75 19.75L4.75 16.75L7.75 13.75"></path>
+        <path d="M19.25 12.25V13.5A3.25 3.25 0 0 1 16 16.75H4.75"></path>
       </svg>
     `;
   }
@@ -387,7 +425,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'circle') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="6"></circle>
+        <circle cx="12" cy="12" r="6.25"></circle>
       </svg>
     `;
   }
@@ -395,7 +433,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'diamond') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5L19 12L12 19L5 12Z"></path>
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2.2" transform="rotate(45 12 12)"></rect>
       </svg>
     `;
   }
@@ -403,7 +441,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'triangle') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 6L18 18H6Z"></path>
+        <path d="M10.7 5.5A1.5 1.5 0 0 1 13.3 5.5L19.25 16.25A1.5 1.5 0 0 1 17.95 18.5H6.05A1.5 1.5 0 0 1 4.75 16.25L10.7 5.5Z"></path>
       </svg>
     `;
   }
@@ -411,15 +449,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'wave') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M3 13C5 13 5.5 9 7.5 9C9.5 9 10 15 12 15C14 15 14.5 9 16.5 9C18.5 9 19 13 21 13"></path>
-      </svg>
-    `;
-  }
-
-  if (iconKey === 'bolt') {
-    return `
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M13 3L7 13H12L11 21L17 11H12Z"></path>
+        <path d="M3 12C5 6.5 7.5 6.5 9 12C10.5 17.5 13.5 17.5 15 12C16.5 6.5 19 6.5 21 12"></path>
       </svg>
     `;
   }
@@ -427,7 +457,7 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'ring') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="7"></circle>
+        <circle cx="12" cy="12" r="7.25"></circle>
         <circle cx="12" cy="12" r="3"></circle>
       </svg>
     `;
@@ -436,14 +466,14 @@ function renderChannelButtonIconSvg(iconKey = 'square') {
   if (iconKey === 'square') {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="6" y="6" width="12" height="12" rx="3" ry="3"></rect>
+        <rect x="5.75" y="5.75" width="12.5" height="12.5" rx="3"></rect>
       </svg>
     `;
   }
 
   return `
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3L13.8 8.2L19 6.8L16.2 11.3L21 13.8L15.5 14.1L16.3 19.5L12 16.3L7.7 19.5L8.5 14.1L3 13.8L7.8 11.3L5 6.8L10.2 8.2Z"></path>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.5L14.2 9.8L20.5 12L14.2 14.2L12 20.5L9.8 14.2L3.5 12L9.8 9.8L12 3.5Z"></path>
     </svg>
   `;
 }
@@ -646,8 +676,8 @@ function getRenderableStandaloneButtonsState() {
 }
 
 function getStandaloneLayoutItems() {
-  return typeof getLayoutItemsByZoneState === 'function'
-    ? getLayoutItemsByZoneState(window.LAYOUT_ZONES?.standalone || 'standalone')
+  return typeof window.getLayoutItemsByZoneState === 'function'
+    ? window.getLayoutItemsByZoneState(window.LAYOUT_ZONES?.standalone || 'standalone')
     : getRenderableStandaloneButtonsState().map((button) => ({
         id: `layout-standalone-button-${button.id}`,
         type: window.LAYOUT_ITEM_TYPES?.standaloneButton || 'standalone-button',
@@ -1265,7 +1295,6 @@ window.addStandaloneButton = addStandaloneButton;
 window.toggleStandaloneButton = toggleStandaloneButton;
 window.isMediaControllerStandaloneButton = isMediaControllerStandaloneButton;
 
-(function initMediaControllerUi(window) {
   const CONTROLLER_ROLE = 'media-controller';
   const BUTTON_DEFINITIONS = Object.freeze([
     {
@@ -1474,9 +1503,9 @@ window.isMediaControllerStandaloneButton = isMediaControllerStandaloneButton;
   }
 
   function getApi() {
-    return typeof window.getApi === 'function'
-      ? window.getApi()
-      : (window.getNativeApi?.() ?? null);
+    return typeof getBridgeApi === 'function'
+      ? getBridgeApi()
+      : (window.getApi?.() ?? window.getNativeApi?.() ?? null);
   }
 
   function getAcquireMediaActionLock() {
@@ -2809,21 +2838,26 @@ window.isMediaControllerStandaloneButton = isMediaControllerStandaloneButton;
         source: 'media-controller'
       });
     });
+    let mediaFocusTimeout = null;
     window.addEventListener('focus', () => {
-      refreshMediaSessionState({ force: true });
-      refreshAvailableMediaSessions({ force: true });
+      if (mediaFocusTimeout) clearTimeout(mediaFocusTimeout);
+      mediaFocusTimeout = setTimeout(() => {
+        mediaFocusTimeout = null;
+        refreshMediaSessionState({ force: false });
+        refreshAvailableMediaSessions({ force: false });
+      }, 350);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        refreshMediaSessionState({ force: true });
-        refreshAvailableMediaSessions({ force: true });
+        refreshMediaSessionState({ force: false });
+        refreshAvailableMediaSessions({ force: false });
       }
     });
     mediaControllerUiInitialized = true;
     return mediaControllerUiInitialized;
   }
 
-  window.mediaControllerUi = {
+  export const mediaControllerUi = {
     init: initMediaControllerUi,
     render: renderMediaController,
     refreshEditor: () =>
@@ -2845,4 +2879,51 @@ window.isMediaControllerStandaloneButton = isMediaControllerStandaloneButton;
     getRuntimeSnapshot: refreshMediaSessionState,
     getRuntimeStateForButton: getMediaControllerButtonRuntimeState
   };
-})(window);
+
+  export function refreshButtonsLanguage() {
+    renderStandaloneButtons();
+    mediaControllerUi?.render?.();
+  }
+
+  export const initStandaloneButtonsUiStateSync = initStandaloneButtonsStateSync;
+
+  export {
+    renderStandaloneButtons,
+    renderChannelButtonBodyMarkup,
+    renderChannelButtonIconMarkup,
+    renderChannelButtonIconSvg,
+    buildChannelButtonPresentation,
+    getChannelButtonClassName,
+    getStandaloneButtonClassName,
+    renderStandaloneButtonBodyMarkup,
+    toggleButton,
+    addStandaloneButton,
+    toggleStandaloneButton,
+    isMediaControllerStandaloneButton,
+    initStandaloneButtonsStateSync,
+    openButtonEditor,
+    closeButtonModal,
+    captureKey,
+    configureButton,
+    configureStandaloneButton,
+    remapButton,
+    remapStandaloneButton
+  };
+
+  // TODO(stage5-1) удалить
+  window.mediaControllerUi = mediaControllerUi;
+  window.renderStandaloneButtons = renderStandaloneButtons;
+  window.refreshButtonsLanguage = refreshButtonsLanguage;
+  window.initStandaloneButtonsUiStateSync = initStandaloneButtonsUiStateSync;
+  window.initStandaloneButtonsStateSync = initStandaloneButtonsStateSync;
+  window.openButtonEditor = openButtonEditor;
+  window.closeButtonModal = closeButtonModal;
+  window.captureKey = captureKey;
+  window.configureButton = configureButton;
+  window.configureStandaloneButton = configureStandaloneButton;
+  window.remapButton = remapButton;
+  window.remapStandaloneButton = remapStandaloneButton;
+  window.MAX_CHANNEL_BUTTONS = MAX_CHANNEL_BUTTONS;
+  window.MAX_STANDALONE_BUTTONS = MAX_STANDALONE_BUTTONS;
+
+  export default mediaControllerUi;

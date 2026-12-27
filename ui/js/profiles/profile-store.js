@@ -1,6 +1,9 @@
-(function initProfileStore(window) {
-  const PROFILE_NAME_SANITIZE_PATTERN = /[<>:"/\\|?*\u0000-\u001F]/g;
-  const profileStorage = window.profileStorage;
+import { profileStorage as defaultProfileStorage } from '../adapters/profile-storage.js';
+import { getAppState, setAppState, subscribeAppState } from '../state/app-state.js';
+
+const PROFILE_NAME_SANITIZE_PATTERN = /[<>:"/\\|?*\u0000-\u001F]/g;
+const profileStorage = defaultProfileStorage;
+
 
   let profileStoreInitialized = false;
 
@@ -63,8 +66,9 @@
   // This slice is renderer session/local app state for profile UX and should
   // not be confused with the persisted renderer profile payload.
   function getProfileSlice() {
+    const appState = (getAppState || window.getAppState)?.() || {};
     return (
-      window.getAppState?.().profile || {
+      appState.profile || {
         currentName: '',
         list: [],
         preferences: createDefaultProfilePreferences()
@@ -77,16 +81,18 @@
   }
 
   function getCurrentProfileNameRuntime() {
+    const currentProfileFn = window.getCurrentProfileState;
     return (
-      window.getCurrentProfileState?.() || getProfileSlice().currentName || ''
+      currentProfileFn?.() || getProfileSlice().currentName || ''
     );
   }
 
   function setCurrentProfileNameRuntime(profileName, meta = {}) {
     const nextProfileName = profileName || '';
     persistCurrentProfileName(nextProfileName);
+    const setProfileFn = window.setCurrentProfileState;
     return (
-      window.setCurrentProfileState?.(nextProfileName, {
+      setProfileFn?.(nextProfileName, {
         source: 'profile-store',
         ...meta
       }) || nextProfileName
@@ -104,7 +110,8 @@
   function updateProfileSlice(updater, meta = {}) {
     let nextProfileSlice = null;
 
-    window.setAppState?.((previousState) => {
+    const setApp = setAppState || window.setAppState;
+    setApp?.((previousState) => {
       const currentProfileSlice = {
         currentName: previousState.profile?.currentName || '',
         list: normalizeProfilesList(previousState.profile?.list),
@@ -390,14 +397,15 @@
   }
 
   function subscribeProfileState(listener) {
+    const subFn = subscribeAppState || window.subscribeAppState;
     if (
       typeof listener !== 'function' ||
-      typeof window.subscribeAppState !== 'function'
+      typeof subFn !== 'function'
     ) {
       return () => {};
     }
 
-    return window.subscribeAppState((nextState, previousState, meta = {}) => {
+    return subFn((nextState, previousState, meta = {}) => {
       if (nextState.profile === previousState.profile) {
         return;
       }
@@ -445,25 +453,49 @@
     return getProfileSlice();
   }
 
-  window.getProfilesListState = getProfilesListState;
-  window.getProfilePreferencesState = getProfilePreferencesState;
-  window.getProfileSessionState = getProfileSessionState;
-  window.getCurrentProfileNameRuntime = getCurrentProfileNameRuntime;
-  window.setCurrentProfileNameRuntime = setCurrentProfileNameRuntime;
-  window.setProfilesListState = setProfilesListState;
-  window.setProfilePreferencesState = setProfilePreferencesState;
-  window.isProfileVisibleInToolbarState = isProfileVisibleInToolbarState;
-  window.getProfileByNameState = getProfileByNameState;
-  window.sortProfilesByPreferences = sortProfilesByPreferences;
-  window.syncProfilePreferenceState = syncProfilePreferenceState;
-  window.ensureProfileOrderState = ensureProfileOrderState;
-  window.renameProfilePreferencesState = renameProfilePreferencesState;
-  window.removeProfilePreferencesState = removeProfilePreferencesState;
-  window.toggleProfileToolbarVisibilityState =
-    toggleProfileToolbarVisibilityState;
-  window.reorderProfilesState = reorderProfilesState;
-  window.sanitizeProfileNameState = sanitizeProfileNameState;
-  window.getUniqueProfileDraftNameState = getUniqueProfileDraftNameState;
-  window.subscribeProfileState = subscribeProfileState;
-  window.initProfileStore = initProfileStore;
-})(window);
+  export {
+    getProfilesListState,
+    getProfilePreferencesState,
+    getProfileSessionState,
+    getCurrentProfileNameRuntime,
+    setCurrentProfileNameRuntime,
+    setProfilesListState,
+    setProfilePreferencesState,
+    isProfileVisibleInToolbarState,
+    getProfileByNameState,
+    sortProfilesByPreferences,
+    syncProfilePreferenceState,
+    ensureProfileOrderState,
+    renameProfilePreferencesState,
+    removeProfilePreferencesState,
+    toggleProfileToolbarVisibilityState,
+    reorderProfilesState,
+    sanitizeProfileNameState,
+    getUniqueProfileDraftNameState,
+    subscribeProfileState,
+    initProfileStore
+  };
+
+  if (typeof window !== 'undefined') {
+    window.getProfilesListState = getProfilesListState; // TODO(stage5-1) удалить
+    window.getProfilePreferencesState = getProfilePreferencesState; // TODO(stage5-1) удалить
+    window.getProfileSessionState = getProfileSessionState; // TODO(stage5-1) удалить
+    window.getCurrentProfileNameRuntime = getCurrentProfileNameRuntime; // TODO(stage5-1) удалить
+    window.setCurrentProfileNameRuntime = setCurrentProfileNameRuntime; // TODO(stage5-1) удалить
+    window.setProfilesListState = setProfilesListState; // TODO(stage5-1) удалить
+    window.setProfilePreferencesState = setProfilePreferencesState; // TODO(stage5-1) удалить
+    window.isProfileVisibleInToolbarState = isProfileVisibleInToolbarState; // TODO(stage5-1) удалить
+    window.getProfileByNameState = getProfileByNameState; // TODO(stage5-1) удалить
+    window.sortProfilesByPreferences = sortProfilesByPreferences; // TODO(stage5-1) удалить
+    window.syncProfilePreferenceState = syncProfilePreferenceState; // TODO(stage5-1) удалить
+    window.ensureProfileOrderState = ensureProfileOrderState; // TODO(stage5-1) удалить
+    window.renameProfilePreferencesState = renameProfilePreferencesState; // TODO(stage5-1) удалить
+    window.removeProfilePreferencesState = removeProfilePreferencesState; // TODO(stage5-1) удалить
+    window.toggleProfileToolbarVisibilityState = toggleProfileToolbarVisibilityState; // TODO(stage5-1) удалить
+    window.reorderProfilesState = reorderProfilesState; // TODO(stage5-1) удалить
+    window.sanitizeProfileNameState = sanitizeProfileNameState; // TODO(stage5-1) удалить
+    window.getUniqueProfileDraftNameState = getUniqueProfileDraftNameState; // TODO(stage5-1) удалить
+    window.subscribeProfileState = subscribeProfileState; // TODO(stage5-1) удалить
+    window.initProfileStore = initProfileStore; // TODO(stage5-1) удалить
+  }
+

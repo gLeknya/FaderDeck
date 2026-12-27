@@ -1,8 +1,47 @@
-(function initEntityEditorModule(window) {
+import { modalManager } from './modal-manager.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import {
+  channelModel,
+  CHANNEL_TARGET_MODES,
+  CHANNEL_DEVICE_TARGET_FLOWS,
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  CHANNEL_BUTTON_ACTION_TYPES,
+  CHANNEL_BUTTON_INDICATOR_BEHAVIORS
+} from '../shared/channel-model.js';
+import { channelActions } from '../actions/channel-actions.js';
+import { standaloneButtonActions } from '../actions/standalone-button-actions.js';
+import { midiActions } from '../actions/midi-actions.js';
+import { midiService } from '../midi/midi-service.js';
+import {
+  getChannelsState,
+  findChannelState,
+  getStandaloneButtonsState,
+  findStandaloneButtonState,
+  subscribeAppState
+} from '../state/app-state.js';
+import { getAdvancedModeEnabledState } from '../state/ui-store.js';
+import {
+  requestAudioAppsRefresh,
+  getCachedAudioAppIconDataUrl,
+  getAvailableAudioApps
+} from '../runtime/audio-runtime.js';
+import {
+  getChannelButtonClassName,
+  renderChannelButtonBodyMarkup,
+  renderChannelButtonIconMarkup,
+  getStandaloneButtonClassName,
+  renderStandaloneButtonBodyMarkup
+} from '../buttons.js';
+import { t } from '../i18n.js';
+import { showToast } from '../toasts.js';
+import { faderDeck } from '../adapters/tauri-bridge.js';
+import { getApi } from '../adapters/api-bridge.js';
+import { FDDropdown } from '../fd-dropdown.js';
+
   const ENTITY_EDITOR_MODAL_ID = 'entity-edit';
-  const ENTITY_EDITOR_CLOSE_MS = 240;
-  const ENTITY_EDITOR_SIDE_PANEL_CLOSE_MS = 220;
-  const ENTITY_EDITOR_PREVIEW_MOVE_MS = 250;
+  const ENTITY_EDITOR_CLOSE_MS = 280;
+  const ENTITY_EDITOR_SIDE_PANEL_CLOSE_MS = 340;
+  const ENTITY_EDITOR_PREVIEW_MOVE_MS = 280;
   const ENTITY_EDITOR_PREVIEW_ENTRANCE_CLASS = 'is-preview-entering';
 
   const dom = {};
@@ -1084,9 +1123,10 @@
       return;
     }
 
+    const previewRect = previewElement.getBoundingClientRect();
     const floatingPreview = createFloatingPreview(
       previewElement,
-      previewElement.getBoundingClientRect()
+      previewRect
     );
 
     if (!floatingPreview) {
@@ -1094,6 +1134,10 @@
       return;
     }
 
+    if (dom.previewMount) {
+      dom.previewMount.style.opacity = '0';
+      dom.previewMount.style.transition = 'none';
+    }
     dom.previewFrame?.classList.remove('is-ready');
     document.body.appendChild(floatingPreview);
 
@@ -1127,6 +1171,8 @@
     dom.previewFrame?.classList.remove('is-ready');
 
     if (dom.previewMount) {
+      dom.previewMount.style.opacity = '';
+      dom.previewMount.style.transition = '';
       dom.previewMount.innerHTML = '';
     }
   }
@@ -2181,7 +2227,7 @@
     );
 
     return `
-      <label class="entity-edit-button-select-field">
+      <div class="entity-edit-button-select-field">
         ${
           label
             ? `<span class="entity-edit-button-side-subsection-label">${escapeHtml(label)}</span>`
@@ -2194,7 +2240,7 @@
                ${placeholder ? `data-fdd-placeholder="${escapeHtml(placeholder)}"` : ''}>
           </div>
         </span>
-      </label>
+      </div>
     `;
   }
 
@@ -4640,6 +4686,7 @@
       return;
     }
 
+    editorState.sidePanelOpen = false;
     editorState.sidePanelClosing = true;
     renderSidePanel(getEditorTargetEntity());
 
@@ -5051,6 +5098,13 @@
       return true;
     }
 
+    const actionValueRange = event.target.closest(
+      '[data-editor-side-button-action-value]'
+    );
+    const indicatorThresholdRange = event.target.closest(
+      '[data-editor-side-button-indicator-threshold]'
+    );
+
     if (actionValueRange) {
       updateSidePanelChannelButton(
         {
@@ -5099,6 +5153,19 @@
     return false;
   }
 
+  let pendingButtonFddTimer = null;
+
+  function scheduleButtonFddUpdate(updateFn, delay = 320) {
+    if (pendingButtonFddTimer) {
+      clearTimeout(pendingButtonFddTimer);
+      pendingButtonFddTimer = null;
+    }
+    pendingButtonFddTimer = setTimeout(() => {
+      pendingButtonFddTimer = null;
+      updateFn();
+    }, delay);
+  }
+
   function handleStandaloneButtonMainFddChange(event) {
     if (editorState.entityType !== 'button') {
       return false;
@@ -5123,49 +5190,57 @@
 
     if (actionGroupSelect) {
       const nextActionType = getDefaultActionTypeForGroup(value);
-      updateSidePanelChannelButton(
-        buildSynchronizedButtonActionPatch(currentButton, nextActionType, null),
-        { type: 'standalone-buttons/update' }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          buildSynchronizedButtonActionPatch(currentButton, nextActionType, null),
+          { type: 'standalone-buttons/update' }
+        );
+      });
       return true;
     }
 
     if (actionTypeSelect) {
-      updateSidePanelChannelButton(
-        buildSynchronizedButtonActionPatch(
-          currentButton,
-          value,
-          null
-        ),
-        { type: 'standalone-buttons/update' }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          buildSynchronizedButtonActionPatch(
+            currentButton,
+            value,
+            null
+          ),
+          { type: 'standalone-buttons/update' }
+        );
+      });
       return true;
     }
 
     if (linkedChannelSelect) {
       const linkedChannelId = Number.parseInt(value, 10);
-      updateSidePanelChannelButton(
-        {
-          linkedChannelId: Number.isFinite(linkedChannelId)
-            ? linkedChannelId
-            : null
-        },
-        {
-          type: 'standalone-buttons/update'
-        }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          {
+            linkedChannelId: Number.isFinite(linkedChannelId)
+              ? linkedChannelId
+              : null
+          },
+          {
+            type: 'standalone-buttons/update'
+          }
+        );
+      });
       return true;
     }
 
     if (deviceSelect) {
-      updateSidePanelChannelButton(
-        {
-          deviceId: String(value || '').trim()
-        },
-        {
-          type: 'standalone-buttons/update'
-        }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          {
+            deviceId: String(value || '').trim()
+          },
+          {
+            type: 'standalone-buttons/update'
+          }
+        );
+      });
       return true;
     }
 
@@ -5855,6 +5930,13 @@
       return;
     }
 
+    const actionValueRange = event.target.closest(
+      '[data-editor-side-button-action-value]'
+    );
+    const indicatorThresholdRange = event.target.closest(
+      '[data-editor-side-button-indicator-threshold]'
+    );
+
     if (indicatorThresholdRange) {
       updateSidePanelChannelButton(
         {
@@ -5922,53 +6004,61 @@
 
     if (actionGroupSelect) {
       const nextActionType = getDefaultActionTypeForGroup(value);
-      updateSidePanelChannelButton(
-        buildSynchronizedButtonActionPatch(
-          currentButton,
-          nextActionType,
-          editorState.entityType === 'fader' ? editorState.channelId : null
-        ),
-        { type: updateType }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          buildSynchronizedButtonActionPatch(
+            currentButton,
+            nextActionType,
+            editorState.entityType === 'fader' ? editorState.channelId : null
+          ),
+          { type: updateType }
+        );
+      });
       return;
     }
 
     if (actionTypeSelect) {
-      updateSidePanelChannelButton(
-        buildSynchronizedButtonActionPatch(
-          currentButton,
-          value,
-          editorState.entityType === 'fader' ? editorState.channelId : null
-        ),
-        { type: updateType }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          buildSynchronizedButtonActionPatch(
+            currentButton,
+            value,
+            editorState.entityType === 'fader' ? editorState.channelId : null
+          ),
+          { type: updateType }
+        );
+      });
       return;
     }
 
     if (linkedChannelSelect) {
       const linkedChannelId = Number.parseInt(value, 10);
-      updateSidePanelChannelButton(
-        {
-          linkedChannelId: Number.isFinite(linkedChannelId)
-            ? linkedChannelId
-            : null
-        },
-        {
-          type: updateType
-        }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          {
+            linkedChannelId: Number.isFinite(linkedChannelId)
+              ? linkedChannelId
+              : null
+          },
+          {
+            type: updateType
+          }
+        );
+      });
       return;
     }
 
     if (deviceSelect) {
-      updateSidePanelChannelButton(
-        {
-          deviceId: String(value || '').trim()
-        },
-        {
-          type: updateType
-        }
-      );
+      scheduleButtonFddUpdate(() => {
+        updateSidePanelChannelButton(
+          {
+            deviceId: String(value || '').trim()
+          },
+          {
+            type: updateType
+          }
+        );
+      });
       return;
     }
   }
@@ -6522,18 +6612,16 @@
   function handleEditorBeforeClose() {
     commitEditorTitle();
     commitSidePanelButtonTitleDraft();
-    editorState.sidePanelOpen = false;
-    editorState.sidePanelClosing = false;
     clearSidePanelCloseTimer();
-    dom.shell?.classList.remove('entity-edit-side-open');
-    dom.shell?.classList.remove('entity-edit-side-closing');
-    dom.sidePanel?.classList.remove('is-open');
-    dom.sidePanel?.classList.remove('is-closing');
     stopPreviewDrag();
     startPreviewExitAnimation();
   }
 
   function handleEditorClose() {
+    if (pendingButtonFddTimer) {
+      clearTimeout(pendingButtonFddTimer);
+      pendingButtonFddTimer = null;
+    }
     stopPreviewDrag();
     cleanupPreviewState({ restoreSource: true });
     clearSidePanelCloseTimer();
@@ -6555,6 +6643,7 @@
       }
       dom.sidePanel.innerHTML = '';
       dom.sidePanel.classList.remove('is-open');
+      dom.sidePanel.classList.remove('is-closing');
     }
 
     dom.sideOptions = null;
@@ -7014,6 +7103,27 @@
     editorState.initialized = true;
   }
 
+  export {
+    refreshEntityEditor,
+    openEntityEditor,
+    openChannelEditor,
+    openChannelButtonEditor,
+    openStandaloneButtonEditor,
+    handleEditorAddChannelButton,
+    initEntityEditor
+  };
+
+  export const entityEditor = {
+    refresh: refreshEntityEditor,
+    open: openEntityEditor,
+    openChannel: openChannelEditor,
+    openChannelButton: openChannelButtonEditor,
+    openStandaloneButton: openStandaloneButtonEditor,
+    handleAddChannelButton: handleEditorAddChannelButton,
+    init: initEntityEditor
+  };
+
+  // TODO(stage5-1) удалить
   window.refreshEntityEditor = refreshEntityEditor;
   window.openEntityEditor = openEntityEditor;
   window.openChannelEditor = openChannelEditor;
@@ -7021,4 +7131,6 @@
   window.openStandaloneButtonEditor = openStandaloneButtonEditor;
   window.handleEditorAddChannelButton = handleEditorAddChannelButton;
   window.initEntityEditor = initEntityEditor;
-})(window);
+  window.entityEditor = entityEditor;
+
+  export default entityEditor;

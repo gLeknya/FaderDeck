@@ -98,9 +98,9 @@ impl MidiRouter {
         *self.bindings.write() = map;
     }
 
-    pub fn handle_control_change(&self, midi_channel: u8, control: u8, normalized_value: f64) -> Option<FaderTarget> {
+    pub fn get_target_for_cc(&self, midi_channel: u8, control: u8) -> Option<FaderTarget> {
         let bindings = self.bindings.read();
-        let target = bindings
+        bindings
             .get(&MidiBindingKey::ControlChange {
                 channel: midi_channel,
                 control,
@@ -111,15 +111,12 @@ impl MidiRouter {
                     control,
                 })
             })
-            .cloned()?;
-
-        self.apply_volume_and_notify(&target, normalized_value);
-        Some(target)
+            .cloned()
     }
 
-    pub fn handle_pitch_bend(&self, midi_channel: u8, normalized_value: f64) -> Option<FaderTarget> {
+    pub fn get_target_for_pitch_bend(&self, midi_channel: u8) -> Option<FaderTarget> {
         let bindings = self.bindings.read();
-        let target = bindings
+        bindings
             .get(&MidiBindingKey::PitchBend {
                 channel: midi_channel,
             })
@@ -128,17 +125,14 @@ impl MidiRouter {
                     channel: OMNI_CHANNEL,
                 })
             })
-            .cloned()?;
-
-        self.apply_volume_and_notify(&target, normalized_value);
-        Some(target)
+            .cloned()
     }
 
-    fn apply_volume_and_notify(&self, target: &FaderTarget, normalized_value: f64) {
-        // Direct WASAPI execution
-        let _ = set_session_volume(&target.process, normalized_value);
+    pub fn get_all_targets(&self) -> Vec<FaderTarget> {
+        self.bindings.read().values().cloned().collect()
+    }
 
-        // Notify HUD if registered
+    pub fn notify_hud(&self, target: &FaderTarget, normalized_value: f64) {
         if let Some(ref cb) = *self.hud_callback.read() {
             let payload = json!({
                 "title": if target.title.is_empty() { &target.app_name } else { &target.title },
@@ -158,5 +152,23 @@ impl MidiRouter {
             });
             cb(payload);
         }
+    }
+
+    pub fn handle_control_change(&self, midi_channel: u8, control: u8, normalized_value: f64) -> Option<FaderTarget> {
+        let target = self.get_target_for_cc(midi_channel, control)?;
+        self.apply_volume_and_notify(&target, normalized_value);
+        Some(target)
+    }
+
+    pub fn handle_pitch_bend(&self, midi_channel: u8, normalized_value: f64) -> Option<FaderTarget> {
+        let target = self.get_target_for_pitch_bend(midi_channel)?;
+        self.apply_volume_and_notify(&target, normalized_value);
+        Some(target)
+    }
+
+    fn apply_volume_and_notify(&self, target: &FaderTarget, normalized_value: f64) {
+        // Direct WASAPI execution
+        let _ = set_session_volume(&target.process, normalized_value);
+        self.notify_hud(target, normalized_value);
     }
 }

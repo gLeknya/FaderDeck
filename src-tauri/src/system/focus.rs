@@ -168,7 +168,12 @@ pub fn focus_window_by_pid(pid: u32) -> bool {
         );
 
         if !ctx.target_hwnd.0.is_null() {
-            let _ = ShowWindowAsync(ctx.target_hwnd, SW_RESTORE);
+            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed, SW_SHOW};
+            if IsIconic(ctx.target_hwnd).as_bool() {
+                let _ = ShowWindowAsync(ctx.target_hwnd, SW_RESTORE);
+            } else if !IsZoomed(ctx.target_hwnd).as_bool() {
+                let _ = ShowWindowAsync(ctx.target_hwnd, SW_SHOW);
+            }
             SetForegroundWindow(ctx.target_hwnd).as_bool()
         } else {
             false

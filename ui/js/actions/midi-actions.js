@@ -1,11 +1,18 @@
-(function initMidiActions(window) {
-  function getMidiService() {
-    return window.midiService || null;
-  }
+import { midiService } from '../midi/midi-service.js';
+import { saveRendererProfileToLocal } from './profile-actions.js';
+import { findChannelState, findStandaloneButtonState } from '../state/app-state.js';
+import { showToast, showChoiceToast } from '../toasts.js';
+import { t } from '../i18n.js';
 
-  function persistProfile() {
-    return window.profileActions?.saveRendererProfileToLocal?.() || null;
-  }
+function getMidiService() {
+  return midiService || window.midiService || null;
+}
+
+function persistProfile() {
+  return typeof saveRendererProfileToLocal === 'function'
+    ? saveRendererProfileToLocal()
+    : (window.profileActions?.saveRendererProfileToLocal?.() || null);
+}
 
   function selectMidiInput(inputId, inputName = '', meta = {}) {
     const nextMidiState =
@@ -328,7 +335,7 @@
     return learned;
   }
 
-  window.midiActions = {
+  export const midiActions = {
     selectMidiInput,
     disableMidiInputSelection,
     clearMidiSelection,
@@ -337,4 +344,18 @@
     learnChannelButtonMapping,
     learnStandaloneButtonMapping
   };
-})(window);
+
+  export {
+    selectMidiInput,
+    disableMidiInputSelection,
+    clearMidiSelection,
+    scanMidiInputs,
+    learnChannelFaderMapping,
+    learnChannelButtonMapping,
+    learnStandaloneButtonMapping
+  };
+
+  // TODO(stage5-1) удалить
+  window.midiActions = midiActions;
+
+  export default midiActions;

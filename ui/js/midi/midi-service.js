@@ -1,5 +1,35 @@
-(function initMidiService(window) {
-  const midiSelectionStorage = window.midiSelectionStorage;
+import { midiSelectionStorage } from '../adapters/midi-selection-storage.js';
+import { getApi } from '../adapters/api-bridge.js';
+import {
+  getMidiSelectionState,
+  setMidiSelectionState,
+  getChannelsState,
+  getStandaloneButtonsState,
+  subscribeAppState
+} from '../state/app-state.js';
+import {
+  getSoftTakeoverEnabledState,
+  getSoftTakeoverThresholdState
+} from '../state/ui-store.js';
+import {
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  CHANNEL_BUTTON_INDICATOR_BEHAVIORS
+} from '../shared/channel-model.js';
+import {
+  getChannelButtonState,
+  flashChannelButtonBindingRuntime,
+  setChannelButtonPressedRuntime
+} from '../runtime/channel-button-runtime.js';
+import {
+  getStandaloneButtonState,
+  flashStandaloneButtonBindingRuntime,
+  setStandaloneButtonPressedRuntime
+} from '../runtime/standalone-button-runtime.js';
+import {
+  setChannelVolumeState,
+  setChannelFaderMappingState
+} from '../state/channel-store.js';
+
   const MIDI_FADER_LEARN_TIMEOUT_MS = 8000;
   const MIDI_HIGH_RES_COMBINE_DELAY_MS = 12;
   const MIDI_CONTROL_LSB_OFFSET = 32;
@@ -274,44 +304,106 @@
     return Math.max(0, Math.min(127, Math.round(Number(value) || 0)));
   }
 
-  function sendMidiOutputMessage(bytes = []) {
-    const output = getSelectedMidiOutputPort();
+  const pendingMidiOutputBatch = [];
+  let pendingMidiBatchPort = null;
+  let midiBatchFlushScheduled = false;
 
-    if (!output || !Array.isArray(bytes) || !bytes.length) {
+  function flushPendingMidiOutputBatch() {
+    midiBatchFlushScheduled = false;
+    const count = pendingMidiOutputBatch.length;
+    if (count === 0) {
       return false;
     }
 
-    openMidiPort(output);
+    const messagesToSend = pendingMidiOutputBatch.splice(0, count);
+    const port = pendingMidiBatchPort || getSelectedMidiOutputPort();
 
-    try {
-      output.send(
-        bytes.map((value, index) =>
-          index === 0 ? Number(value) || 0 : clampMidiOutputValue(value)
-        )
-      );
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  function sendMidiOutputMessageToPort(port, bytes = []) {
-    if (!port || !Array.isArray(bytes) || !bytes.length) {
+    if (!port) {
       return false;
     }
 
     openMidiPort(port);
 
     try {
-      port.send(
-        bytes.map((value, index) =>
-          index === 0 ? Number(value) || 0 : clampMidiOutputValue(value)
-        )
-      );
+      if (typeof port.sendBatch === 'function') {
+        port.sendBatch(messagesToSend);
+        return true;
+      }
+      const api =
+        typeof window.getApi === 'function'
+          ? window.getApi()
+          : (window.getNativeApi?.() ?? null);
+      if (typeof api?.midi_send_output_batch === 'function') {
+        api.midi_send_output_batch(messagesToSend).catch(() => {});
+        return true;
+      }
+      for (const msg of messagesToSend) {
+        port.send(msg);
+      }
       return true;
     } catch (error) {
+      console.error('flushPendingMidiOutputBatch error', error);
       return false;
     }
+  }
+
+  function scheduleMidiBatchFlush(port) {
+    if (port) {
+      pendingMidiBatchPort = port;
+    }
+    if (midiBatchFlushScheduled) {
+      return;
+    }
+    midiBatchFlushScheduled = true;
+    queueMicrotask(() => {
+      flushPendingMidiOutputBatch();
+    });
+  }
+
+  function queueMidiOutputMessageToPort(port, bytes = []) {
+    if (!port || !Array.isArray(bytes) || !bytes.length) {
+      return false;
+    }
+
+    const normalizedBytes = bytes.map((value, index) =>
+      index === 0 ? Number(value) || 0 : clampMidiOutputValue(value)
+    );
+
+    pendingMidiOutputBatch.push(normalizedBytes);
+    scheduleMidiBatchFlush(port);
+    return true;
+  }
+
+  function sendMidiOutputMessage(bytes = [], options = {}) {
+    const output = getSelectedMidiOutputPort();
+
+    if (!output || !Array.isArray(bytes) || !bytes.length) {
+      return false;
+    }
+
+    return sendMidiOutputMessageToPort(output, bytes, options);
+  }
+
+  function sendMidiOutputMessageToPort(port, bytes = [], options = {}) {
+    if (!port || !Array.isArray(bytes) || !bytes.length) {
+      return false;
+    }
+
+    if (options?.immediate) {
+      openMidiPort(port);
+      try {
+        port.send(
+          bytes.map((value, index) =>
+            index === 0 ? Number(value) || 0 : clampMidiOutputValue(value)
+          )
+        );
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    return queueMidiOutputMessageToPort(port, bytes);
   }
 
   function getMidiIndicatorCacheKey(button = {}) {
@@ -743,6 +835,10 @@
       midiIndicatorOutputCache.values.delete(cacheKey);
     });
 
+    if (hasSent) {
+      flushPendingMidiOutputBatch();
+    }
+
     return hasSent;
   }
 
@@ -808,6 +904,15 @@
 
   function scheduleChannelButtonIndicatorSync(meta = {}) {
     if (midiButtonIndicatorSyncFrameId) {
+      return;
+    }
+
+    if (document.visibilityState !== 'visible') {
+      midiButtonIndicatorSyncFrameId = -1;
+      queueMicrotask(() => {
+        midiButtonIndicatorSyncFrameId = null;
+        syncChannelButtonIndicators(meta);
+      });
       return;
     }
 
@@ -1226,8 +1331,13 @@
       return;
     }
 
+    let midiFocusTimeout = null;
     window.addEventListener('focus', () => {
-      refreshMidiInputsOnWake({ reason: 'window-focus' });
+      if (midiFocusTimeout) clearTimeout(midiFocusTimeout);
+      midiFocusTimeout = setTimeout(() => {
+        midiFocusTimeout = null;
+        refreshMidiInputsOnWake({ reason: 'window-focus' });
+      }, 350);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -2367,7 +2477,7 @@
     return updatedButton;
   }
 
-  window.midiService = {
+  export const midiService = {
     init: initMidiService,
     ensureAccess: ensureMidiAccess,
     scanInputs: scanMidiInputs,
@@ -2406,6 +2516,8 @@
     stopIndicatorTest
   };
 
+  // TODO(stage5-1) удалить
+  window.midiService = midiService;
   Object.defineProperty(window, 'indicatorstest', {
     configurable: true,
     writable: false,
@@ -2414,4 +2526,5 @@
       return runIndicatorTest(durationSeconds);
     }
   });
-})(window);
+
+  export default midiService;
