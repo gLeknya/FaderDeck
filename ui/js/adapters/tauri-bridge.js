@@ -2,11 +2,14 @@
  * FaderDeck Tauri v2 Bridge Adapter
  * Bridges window.faderDeck and WebMIDI to native Rust backend via window.__TAURI__.
  */
-(function initTauriBridge(window) {
-  function getInvokeFn() {
-    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
-      return window.__TAURI__.core.invoke;
-    }
+import { __TAURI__ } from './tauri.global.js';
+
+function getInvokeFn() {
+  const tauri = (typeof window !== 'undefined' ? window.__TAURI__ : null) || __TAURI__;
+  if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
+    return tauri.core.invoke;
+  }
+
     if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
       return (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args || {});
     }
@@ -144,7 +147,10 @@
         flow: flow || null
       }),
     set_default_audio_device: (deviceId, flow) =>
-      invoke('set_default_audio_device', { deviceId, flow: flow || null }),
+      invoke('set_default_audio_device', { deviceId, flow: flow || null }).then((res) => {
+        window.audioStateCoordinator?.requestRefresh?.();
+        return res;
+      }),
     get_focused_application: () => invoke('get_focused_application'),
     launch_app: (filePath) => invoke('launch_app', { filePath }),
     run_user_script: (filePath) => invoke('run_user_script', { filePath }),
@@ -181,6 +187,12 @@
     get_application_icons: (applicationPaths) =>
       invoke('get_application_icons', { applicationPaths: applicationPaths || [] }),
     get_app_info: () => invoke('get_app_info'),
+    getVersion: () => {
+      if (window.__TAURI__?.app?.getVersion) {
+        return window.__TAURI__.app.getVersion();
+      }
+      return invoke('plugin:app|version').catch(() => '0.8.5');
+    },
     check_for_updates: (options) =>
       invoke('check_for_updates', { options: options || null }),
     open_profiles_folder: () => invoke('open_profiles_folder'),
@@ -202,12 +214,21 @@
     windowControl: (action) => invoke('window_control', { action }),
 
     // Event listeners
-    onAppFocusStateChanged: (listener) => listen('app:focus-state', listener)
+    onAppFocusStateChanged: (listener) => listen('app:focus-state', listener),
+    onAudioStateChanged: (listener) => listen('audio:state-changed', listener),
+    set_tracked_audio_processes: (processes) =>
+      invoke('set_tracked_audio_processes', { processes: processes || [] }),
+    midi_send_output_batch: (messages) =>
+      invoke('midi_send_output_batch', { messages: messages || [] }),
+    listen: (eventName, listener) => listen(eventName, listener)
   };
 
-  // Expose globally
-  window.faderDeck = Object.freeze(faderDeckApi);
-  window.pywebview = Object.freeze({ api: window.faderDeck });
+  export const faderDeck = Object.freeze(faderDeckApi);
+
+  if (typeof window !== 'undefined') {
+    window.faderDeck = faderDeck; // TODO(stage5-1) удалить
+    window.pywebview = Object.freeze({ api: window.faderDeck }); // TODO(stage5-1) удалить
+  }
 
   // ─── WebMIDI Polyfill for WebView2 ───────────────────────────────────────────
   function setupWebMidiShim() {
@@ -237,6 +258,14 @@
       send(bytes) {
         if (this.type === 'output') {
           invoke('midi_send_output', { bytes: Array.from(bytes) }).catch(() => {});
+        }
+      }
+
+      sendBatch(messages) {
+        if (this.type === 'output' && Array.isArray(messages) && messages.length > 0) {
+          invoke('midi_send_output_batch', {
+            messages: messages.map((m) => Array.from(m))
+          }).catch(() => {});
         }
       }
     }
@@ -376,4 +405,6 @@
   }
 
   setupWebMidiShim();
-})(window);
+
+export { invoke, listen, setupWebMidiShim };
+export default faderDeck;

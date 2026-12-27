@@ -1,9 +1,23 @@
-(function initProfileService(window) {
-  function getProfileApi() {
-    return typeof window.getApi === 'function'
-      ? window.getApi()
-      : (window.getNativeApi?.() ?? null);
-  }
+import { getApi } from '../adapters/api-bridge.js';
+import { hydrateRendererState, serializeRendererState } from '../state/app-state.js';
+import {
+  initProfileStore,
+  setCurrentProfileNameRuntime,
+  ensureProfileOrderState,
+  removeProfilePreferencesState,
+  renameProfilePreferencesState,
+  setProfilesListState,
+  getProfileByNameState,
+  getProfilePreferencesState,
+  sortProfilesByPreferences,
+  syncProfilePreferenceState
+} from './profile-store.js';
+
+function getProfileApi() {
+  return (typeof getApi === 'function' ? getApi() : null) ||
+    (typeof window !== 'undefined' ? (window.getApi?.() ?? window.getNativeApi?.()) : null);
+}
+
 
   function captureProfileSnapshot(profileName = '') {
     return typeof window.serializeRendererState === 'function'
@@ -349,7 +363,7 @@
     return refreshProfilesData();
   }
 
-  window.profileService = {
+  export const profileService = {
     init: initProfileRuntime,
     refreshProfilesData,
     loadProfileByName,
@@ -362,4 +376,23 @@
     captureProfileSnapshot,
     applyProfileData
   };
-})(window);
+
+  export {
+    initProfileRuntime,
+    refreshProfilesData,
+    loadProfileByName,
+    saveProfile,
+    renameProfile,
+    deleteProfile,
+    revealProfileInFolder,
+    openProfilesFolder,
+    importProfileFromFile,
+    captureProfileSnapshot,
+    applyProfileData
+  };
+
+  if (typeof window !== 'undefined') {
+    window.profileService = profileService; // TODO(stage5-1) удалить
+  }
+
+  export default profileService;

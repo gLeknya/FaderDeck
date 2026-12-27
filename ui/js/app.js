@@ -1,3 +1,58 @@
+import {
+  rendererStateModel,
+  DEFAULT_PERSISTED_UI_SETTINGS,
+  DEFAULT_SESSION_UI_MENU
+} from './shared/renderer-state-model.js';
+import { faderDeck } from './adapters/tauri-bridge.js';
+import { getApi as getBridgeApi } from './adapters/api-bridge.js';
+import { t, setLanguage, getCurrentLanguage } from './i18n.js';
+import { showToast } from './toasts.js';
+import { FDDropdown } from './fd-dropdown.js';
+import { createSwitch } from './fd-switch.js';
+import { faderScrollBridge } from './fader-scroll-bridge.js';
+import { cornerBiteBridge } from './corner-bite-bridge.js';
+import { modalManager } from './ui/modal-manager.js';
+import { uiActions } from './actions/ui-actions.js';
+import { profileActions } from './actions/profile-actions.js';
+import { midiActions } from './actions/midi-actions.js';
+import { channelActions } from './actions/channel-actions.js';
+import { standaloneButtonActions } from './actions/standalone-button-actions.js';
+import { midiService } from './midi/midi-service.js';
+import { audioStateCoordinator } from './runtime/audio-runtime.js';
+import { channelButtonRuntime } from './runtime/channel-button-runtime.js';
+import { standaloneButtonRuntime } from './runtime/standalone-button-runtime.js';
+import {
+  initProfilesUi,
+  refreshProfilesLanguage,
+  syncToolbarProfileSelect,
+  syncToolbarProfilePickerVisibility
+} from './profiles.js';
+import { initWebMIDI } from './midi-ui.js';
+import {
+  renderMixer,
+  initChannelUiStateSync,
+  initChannelPickupUi
+} from './channels.js';
+import {
+  renderStandaloneButtons,
+  mediaControllerUi,
+  captureKey
+} from './buttons.js';
+import { initEntityEditor, refreshEntityEditor } from './ui/entity-editor.js';
+import {
+  getChannelsState,
+  findChannelState,
+  getStandaloneButtonsState,
+  subscribeAppState
+} from './state/app-state.js';
+import {
+  getUiSettingsState,
+  getUiMenuState,
+  subscribeUiState,
+  patchUiSettingsState,
+  patchUiMenuState
+} from './state/ui-store.js';
+
 const dom = {};
 const VOLUME_CURVE_MAX = 100;
 const VOLUME_CURVE_EXPONENT_RANGE = 2.2;
@@ -48,8 +103,9 @@ const appSessionState = {
     dragging: false
   }
 };
-const sharedUiStateModel = window.rendererStateModel || {};
+const sharedUiStateModel = rendererStateModel || window.rendererStateModel || {};
 const DEFAULT_UI_SETTINGS =
+  DEFAULT_PERSISTED_UI_SETTINGS ||
   sharedUiStateModel.DEFAULT_PERSISTED_UI_SETTINGS || {
     advancedMode: false,
     developerMode: false,
@@ -560,11 +616,7 @@ function ensureMediaControllerTargetDropdown() {
       window.uiActions?.setMediaControllerTargetAppId?.(targetAppId, {
         source: 'ui'
       });
-      syncMediaControllerTargetSettingsUi({ force: true });
       window.mediaControllerUi?.getRuntimeSnapshot?.({ force: true });
-    },
-    onOpen() {
-      refreshMediaControllerTargetSettingsOptions({ force: true });
     }
   });
 
@@ -588,7 +640,7 @@ function syncMediaControllerTargetSettingsUi(options = {}) {
   const selectedValue =
     getMediaControllerTargetAppId() || MEDIA_CONTROLLER_AUTO_TARGET_VALUE;
 
-  if (options.force === true || !dd.isOpen) {
+  if (!dd.isOpen) {
     dd.setItems(items, { value: selectedValue });
   }
 }
@@ -1805,10 +1857,27 @@ async function ensureAboutAppInfo() {
     return appSessionState.aboutPanel.infoPromise;
   }
 
-  const infoPromise = Promise.resolve(getApi()?.get_app_info?.())
-    .then((info) => {
+  const getTauriVersion = () => {
+    if (typeof window.__TAURI__?.app?.getVersion === 'function') {
+      return window.__TAURI__.app.getVersion().catch(() => null);
+    }
+    if (typeof getApi()?.getVersion === 'function') {
+      return getApi().getVersion().catch(() => null);
+    }
+    return Promise.resolve(null);
+  };
+
+  const infoPromise = Promise.all([
+    Promise.resolve(getApi()?.get_app_info?.()),
+    getTauriVersion()
+  ])
+    .then(([info, tauriVersion]) => {
       const normalizedInfo =
-        info && typeof info === 'object' ? { ...info } : null;
+        info && typeof info === 'object' ? { ...info } : {};
+
+      if (tauriVersion) {
+        normalizedInfo.version = tauriVersion;
+      }
 
       appSessionState.aboutPanel.info = normalizedInfo;
 
@@ -2730,7 +2799,10 @@ function handleContextAction(action, explicitTarget = null) {
   }
 }
 
+let windowControlsSetup = false;
 function setupWindowControls() {
+  if (windowControlsSetup) return;
+  windowControlsSetup = true;
   document.querySelectorAll('.window-btn').forEach((button) => {
     button.addEventListener('click', () => {
       const action = button.dataset.action;
@@ -2739,7 +2811,10 @@ function setupWindowControls() {
   });
 }
 
+let menuTabsSetup = false;
 function setupMenuTabs() {
+  if (menuTabsSetup) return;
+  menuTabsSetup = true;
   dom.menuTabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       window.uiActions?.toggleMainMenuTab(tab.dataset.tab, { source: 'ui' });
@@ -2934,7 +3009,11 @@ function handleLanguageChanged() {
   syncSettingsViewportUi();
 }
 
+let globalUiBound = false;
 function bindGlobalUi() {
+  if (globalUiBound) return;
+  globalUiBound = true;
+
   if (dom.buttonKey) {
     dom.buttonKey.addEventListener('keydown', captureKey);
   }
@@ -2968,6 +3047,7 @@ function bindGlobalUi() {
   if (menuBtn) {
     menuBtn.addEventListener('click', (event) => {
       event.preventDefault();
+      event.stopPropagation();
       toggleMainMenu();
     });
   }
@@ -2977,6 +3057,7 @@ function bindGlobalUi() {
     const menuTrigger = event.target.closest('#menuButton, [data-action="toggle-menu"]');
     if (menuTrigger && menuTrigger !== menuBtn) {
       event.preventDefault();
+      event.stopPropagation();
       toggleMainMenu();
       return;
     }
@@ -2985,8 +3066,13 @@ function bindGlobalUi() {
   window.addEventListener('app:language-changed', handleLanguageChanged);
   window.addEventListener('beforeunload', stopVolumeCurveDemo);
   window.addEventListener('resize', scheduleMenuPanelCardSizeSync);
+  let windowFocusAppsTimeout = null;
   window.addEventListener('focus', () => {
-    window.requestAudioAppsRefresh?.('window-focus');
+    if (windowFocusAppsTimeout) clearTimeout(windowFocusAppsTimeout);
+    windowFocusAppsTimeout = setTimeout(() => {
+      windowFocusAppsTimeout = null;
+      window.requestAudioAppsRefresh?.('window-focus');
+    }, 350);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
@@ -3010,7 +3096,10 @@ function bindGlobalUi() {
   });
 }
 
+let appShellInitialized = false;
 function initializeAppShell() {
+  if (appShellInitialized) return;
+  appShellInitialized = true;
   ensureDynamicUiAugments();
   cacheDomElements();
   initUiStore?.();
@@ -3191,7 +3280,7 @@ function endLayoutSurfaceDragShell() {
   return window.layoutActions?.cancelLayoutItemDrag({ source: 'ui' }) || null;
 }
 
-window.appShell = Object.freeze({
+export const appShell = Object.freeze({
   initialize: initializeAppShell,
   getVolumeHudPresentationSettings,
   getApi,
@@ -3211,12 +3300,42 @@ window.appShell = Object.freeze({
   endLayoutSurfaceDrag: endLayoutSurfaceDragShell
 });
 
+export {
+  initializeAppShell,
+  getVolumeHudPresentationSettings,
+  getApi,
+  frontendLog,
+  frontendAction,
+  logTest,
+  toggleMainMenu,
+  formatVolumeValue,
+  mapFaderPositionToVolume,
+  mapVolumeToFaderPosition,
+  getAdvancedModeEnabled,
+  scheduleContentMetricsUpdate,
+  updateSettingsRangeFill,
+  getDefaultChannelCustomSettings,
+  resolveChannelFaderSettings,
+  isToolbarProfilePickerEnabled
+};
+
+// TODO(stage5-1) удалить
+window.appShell = appShell;
 window.getVolumeHudPresentationSettings = getVolumeHudPresentationSettings;
 window.getApi = getApi;
 window.frontendLog = frontendLog;
 window.frontendAction = frontendAction;
 window.logTest = logTest;
 window.toggleMainMenu = toggleMainMenu;
+window.formatVolumeValue = formatVolumeValue;
+window.mapFaderPositionToVolume = mapFaderPositionToVolume;
+window.mapVolumeToFaderPosition = mapVolumeToFaderPosition;
+window.getAdvancedModeEnabled = getAdvancedModeEnabled;
+window.scheduleContentMetricsUpdate = scheduleContentMetricsUpdate;
+window.updateSettingsRangeFill = updateSettingsRangeFill;
+window.getDefaultChannelCustomSettings = getDefaultChannelCustomSettings;
+window.resolveChannelFaderSettings = resolveChannelFaderSettings;
+window.isToolbarProfilePickerEnabled = isToolbarProfilePickerEnabled;
 window.toggleLayoutEditMode = toggleLayoutEditModeShell;
 window.selectLayoutSurfaceItem = selectLayoutSurfaceItemShell;
 window.hoverLayoutSurfaceItem = hoverLayoutSurfaceItemShell;
@@ -3227,3 +3346,5 @@ window.startLayoutSurfaceDrag = startLayoutSurfaceDragShell;
 window.previewLayoutSurfaceDrop = previewLayoutSurfaceDropShell;
 window.dropLayoutSurfaceItem = dropLayoutSurfaceItemShell;
 window.endLayoutSurfaceDrag = endLayoutSurfaceDragShell;
+
+export default appShell;

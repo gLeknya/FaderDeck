@@ -1,8 +1,14 @@
+import { midiService as serviceInstance } from './midi/midi-service.js';
+import { midiActions } from './actions/midi-actions.js';
+import { getMidiSelectionState, subscribeAppState } from './state/app-state.js';
+import { t } from './i18n.js';
+import { FDDropdown } from './fd-dropdown.js';
+
 let midiUiStateSyncInitialized = false;
 let midiDropdown = null;
 
 function getMidiService() {
-  return window.midiService || null;
+  return serviceInstance || window.midiService || null;
 }
 
 function updateMidiStatus(isConnected, text) {
@@ -252,3 +258,22 @@ async function startBindFader(event, channelId) {
 async function remapChannelFader(channelId) {
   await startBindFader({ stopPropagation() {} }, channelId);
 }
+
+export {
+  updateMidiStatus,
+  syncMidiUiFromService,
+  refreshMidiUiLanguage,
+  refreshMidiUiLanguage as refreshMidiLanguage,
+  initWebMIDI,
+  startBindFader,
+  remapChannelFader
+};
+
+// TODO(stage5-1) удалить
+window.updateMidiStatus = updateMidiStatus;
+window.syncMidiUiFromService = syncMidiUiFromService;
+window.refreshMidiUiLanguage = refreshMidiUiLanguage;
+window.refreshMidiLanguage = refreshMidiUiLanguage;
+window.initWebMIDI = initWebMIDI;
+window.startBindFader = startBindFader;
+window.remapChannelFader = remapChannelFader;

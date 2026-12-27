@@ -1,6 +1,8 @@
-(function initDebugPanel(window) {
-  // ── State ────────────────────────────────────────────────────────────
-  const dom = {};
+import { debugPanel as bridgeInstance } from './debug-panel-bridge.js';
+import '../js/fader-scroll-bridge.js';
+
+// ── State ────────────────────────────────────────────────────────────
+const dom = {};
   // Sections the user has explicitly collapsed or expanded since this window
   // was opened. Tracked across re-renders so the 1.5s payload push doesn't
   // wipe whatever the user just toggled (e.g. opening Full State Snapshot).
@@ -455,13 +457,18 @@
   function init() {
     cacheDom();
 
-    window.debugPanel?.onUpdate?.(handleDebugUpdate);
-    window.debugPanel?.onClose?.(handleDebugClose);
+    const panelBridge = bridgeInstance || window.debugPanel;
+
+    panelBridge?.onUpdate?.(handleDebugUpdate);
+    panelBridge?.onClose?.(handleDebugClose);
 
     dom.closeBtn?.addEventListener('click', () => {
-      window.debugPanel?.requestClose?.();
+      panelBridge?.requestClose?.();
     });
   }
 
-  window.addEventListener('DOMContentLoaded', init, { once: true });
-})(window);
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }

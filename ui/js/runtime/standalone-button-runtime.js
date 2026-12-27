@@ -1,5 +1,11 @@
-(function initStandaloneButtonRuntimeModule(window) {
-  const STANDALONE_BUTTON_PRESS_MS = 180;
+import { channelModel } from '../shared/channel-model.js';
+import { getStandaloneButtonsState, subscribeAppState } from '../state/app-state.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import { audioStateCoordinator } from './audio-runtime.js';
+import { getApi } from '../adapters/api-bridge.js';
+
+const STANDALONE_BUTTON_PRESS_MS = 180;
+
   const STANDALONE_BUTTON_RUNTIME_REFRESH_MS = 45;
   // When the main window is hidden (minimized to tray, behind another window,
   // etc.) nobody can see the peak meters or button indicators, so this poll
@@ -590,13 +596,13 @@
           (Number(previousState.indicatorThreshold) || 0)
       ) < 0.5 &&
       Math.abs(
-        (Number(nextState.rawMeterLevel) || 0) -
-          (Number(previousState.rawMeterLevel) || 0)
-      ) < 0.02 &&
+        (Number(nextState.rawMeterDb) || -60) -
+          (Number(previousState.rawMeterDb) || -60)
+      ) < 0.15 &&
       Math.abs(
         (Number(nextState.meterLevel) || 0) -
           (Number(previousState.meterLevel) || 0)
-      ) < 0.02
+      ) < 0.002
     );
   }
 
@@ -980,36 +986,7 @@
           }
         });
       }
-      return;
     }
-
-    const nextPollIntervalMs = getStandaloneButtonRuntimeRefreshIntervalMs();
-
-    if (!hasStandaloneButtons) {
-      if (standaloneButtonRuntimeState.pollTimerId) {
-        clearInterval(standaloneButtonRuntimeState.pollTimerId);
-        standaloneButtonRuntimeState.pollTimerId = null;
-        standaloneButtonRuntimeState.pollIntervalMs = 0;
-      }
-      return;
-    }
-
-    if (
-      standaloneButtonRuntimeState.pollTimerId &&
-      standaloneButtonRuntimeState.pollIntervalMs === nextPollIntervalMs
-    ) {
-      return;
-    }
-
-    if (standaloneButtonRuntimeState.pollTimerId) {
-      clearInterval(standaloneButtonRuntimeState.pollTimerId);
-      standaloneButtonRuntimeState.pollTimerId = null;
-    }
-
-    standaloneButtonRuntimeState.pollTimerId = window.setInterval(() => {
-      requestStandaloneButtonRuntimeRefresh();
-    }, nextPollIntervalMs);
-    standaloneButtonRuntimeState.pollIntervalMs = nextPollIntervalMs;
   }
 
   function initStandaloneButtonsRuntime() {
@@ -1041,8 +1018,13 @@
       });
     }
 
+    let standaloneButtonFocusTimeout = null;
     window.addEventListener('focus', () => {
-      requestStandaloneButtonRuntimeRefresh({ force: true });
+      if (standaloneButtonFocusTimeout) clearTimeout(standaloneButtonFocusTimeout);
+      standaloneButtonFocusTimeout = setTimeout(() => {
+        standaloneButtonFocusTimeout = null;
+        requestStandaloneButtonRuntimeRefresh({ force: false });
+      }, 350);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -1059,7 +1041,7 @@
     standaloneButtonRuntimeState.initialized = true;
   }
 
-  window.standaloneButtonRuntime = {
+  export const standaloneButtonRuntime = {
     init: initStandaloneButtonsRuntime,
     subscribe: subscribeStandaloneButtonRuntime,
     getRuntimeKey: getStandaloneButtonRuntimeKey,
@@ -1078,21 +1060,36 @@
     getPollingActive: () => standaloneButtonRuntimeState.pollTimerId !== null
   };
 
-  window.requestStandaloneButtonRuntimeRefresh =
-    requestStandaloneButtonRuntimeRefresh;
-  window.getStandaloneButtonState = getStandaloneButtonState;
-  window.setStandaloneButtonPressedRuntime = (buttonId, isPressed) => {
+  export {
+    requestStandaloneButtonRuntimeRefresh,
+    getStandaloneButtonState,
+    triggerStandaloneButtonPressRuntime,
+    toggleStandaloneButtonLatchRuntime,
+    flashStandaloneButtonBindingRuntime,
+    activateStandaloneSoloRuntime,
+    restoreStandaloneSoloRuntime,
+    getActiveStandaloneSoloButtonRuntimeKey,
+    initStandaloneButtonsRuntime,
+    subscribeStandaloneButtonRuntime,
+    getStandaloneButtonRuntimeKey,
+    getStandaloneButtonStateByKey
+  };
+
+  export const setStandaloneButtonPressedRuntime = (buttonId, isPressed) => {
     setStandaloneButtonPressedState(buttonId, isPressed);
   };
-  window.triggerStandaloneButtonPressRuntime =
-    triggerStandaloneButtonPressRuntime;
-  window.toggleStandaloneButtonLatchRuntime =
-    toggleStandaloneButtonLatchRuntime;
-  window.flashStandaloneButtonBindingRuntime =
-    flashStandaloneButtonBindingRuntime;
+
+  // TODO(stage5-1) удалить
+  window.standaloneButtonRuntime = standaloneButtonRuntime;
+  window.requestStandaloneButtonRuntimeRefresh = requestStandaloneButtonRuntimeRefresh;
+  window.getStandaloneButtonState = getStandaloneButtonState;
+  window.setStandaloneButtonPressedRuntime = setStandaloneButtonPressedRuntime;
+  window.triggerStandaloneButtonPressRuntime = triggerStandaloneButtonPressRuntime;
+  window.toggleStandaloneButtonLatchRuntime = toggleStandaloneButtonLatchRuntime;
+  window.flashStandaloneButtonBindingRuntime = flashStandaloneButtonBindingRuntime;
   window.activateStandaloneSoloRuntime = activateStandaloneSoloRuntime;
   window.restoreStandaloneSoloRuntime = restoreStandaloneSoloRuntime;
-  window.getActiveStandaloneSoloButtonRuntimeKey =
-    getActiveStandaloneSoloButtonRuntimeKey;
+  window.getActiveStandaloneSoloButtonRuntimeKey = getActiveStandaloneSoloButtonRuntimeKey;
   window.initStandaloneButtonsRuntime = initStandaloneButtonsRuntime;
-})(window);
+
+  export default standaloneButtonRuntime;

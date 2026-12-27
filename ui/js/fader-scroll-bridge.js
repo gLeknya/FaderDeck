@@ -112,4 +112,14 @@ if (typeof document !== 'undefined') {
   }
 }
 
+export const faderScrollBridge = {
+  createScroll,
+  initScrolls,
+  getInstance,
+  setDefaults,
+  definePreset,
+  ensureStylesLoaded
+};
+
+export default faderScrollBridge;
 export { setDefaults, definePreset };

@@ -1,10 +1,13 @@
-(function initUiStore(window) {
-  const {
-    DEFAULT_PERSISTED_UI_SETTINGS,
-    DEFAULT_SESSION_UI_MENU,
-    DEFAULT_SESSION_UI_STATE
-  } = window.rendererStateModel;
-  const uiPreferencesStorage = window.uiPreferencesStorage;
+import {
+  DEFAULT_PERSISTED_UI_SETTINGS,
+  DEFAULT_SESSION_UI_MENU,
+  DEFAULT_SESSION_UI_STATE
+} from '../shared/renderer-state-model.js';
+import { uiPreferencesStorage as defaultUiPreferencesStorage } from '../adapters/ui-preferences-storage.js';
+import { getAppState, setAppState } from './app-state.js';
+
+const uiPreferencesStorage = defaultUiPreferencesStorage;
+
   const UI_STORAGE_KEYS = Object.freeze({
     advancedMode: 'faderdeck_advanced_mode',
     developerMode: 'faderdeck_developer_mode',
@@ -174,7 +177,8 @@
   }
 
   function getUiState() {
-    const rawUiState = window.getAppState?.().ui || {};
+    const appState = (getAppState || window.getAppState)?.() || {};
+    const rawUiState = appState.ui || {};
 
     return {
       settings: normalizeUiSettings(rawUiState.settings),
@@ -197,7 +201,8 @@
   function updateUiState(updater, meta = {}) {
     let nextUiState = null;
 
-    window.setAppState?.((previousState) => {
+    const setApp = setAppState || window.setAppState;
+    setApp?.((previousState) => {
       const currentUiState = {
         settings: normalizeUiSettings(previousState.ui?.settings),
         session: normalizeUiSessionState(
@@ -1011,74 +1016,141 @@
     );
   }
 
-  window.initUiStore = initUiStore;
-  window.getUiState = getUiState;
-  window.getUiSettingsState = getUiSettingsState;
-  window.getUiSessionState = getUiSessionState;
-  window.getUiMenuState = getUiMenuState;
-  window.subscribeUiState = subscribeUiState;
-  window.setUiSettingsState = setUiSettingsState;
-  window.patchUiSettingsState = patchUiSettingsState;
-  window.setUiSessionState = setUiSessionState;
-  window.patchUiSessionState = patchUiSessionState;
-  window.setUiMenuState = setUiMenuState;
-  window.patchUiMenuState = patchUiMenuState;
-  window.resetSessionUiMenuState = resetSessionUiMenuState;
-  window.getAdvancedModeEnabledState = getAdvancedModeEnabledState;
-  window.getDeveloperModeEnabledState = getDeveloperModeEnabledState;
-  window.getDeveloperModeActiveState = getDeveloperModeActiveState;
-  window.getFaderInterpolationEnabledState = getFaderInterpolationEnabledState;
-  window.getSoftTakeoverEnabledState = getSoftTakeoverEnabledState;
-  window.getSoftTakeoverThresholdState = getSoftTakeoverThresholdState;
-  window.getShowFractionalNumbersState = getShowFractionalNumbersState;
-  window.getShowFractionalOnlyLowState = getShowFractionalOnlyLowState;
-  window.getVolumeCurveEnabledState = getVolumeCurveEnabledState;
-  window.getVolumeCurveTypeState = getVolumeCurveTypeState;
-  window.getVolumeCurveAmountState = getVolumeCurveAmountState;
-  window.getProfileToolbarSwitcherEnabledState =
-    getProfileToolbarSwitcherEnabledState;
-  window.getVolumeHudEnabledState = getVolumeHudEnabledState;
-  window.getVolumeHudPositionState = getVolumeHudPositionState;
-  window.getVolumeHudOrientationState = getVolumeHudOrientationState;
-  window.getVolumeHudShowIconState = getVolumeHudShowIconState;
-  window.getVolumeHudShowTitleState = getVolumeHudShowTitleState;
-  window.getVolumeHudShowSubtitleState = getVolumeHudShowSubtitleState;
-  window.getVolumeHudShowPercentState = getVolumeHudShowPercentState;
-  window.getVolumeHudShowMeterState = getVolumeHudShowMeterState;
-  window.getMediaControllerVisibleState = getMediaControllerVisibleState;
-  window.getMediaControllerTargetAppIdState =
-    getMediaControllerTargetAppIdState;
-  window.getCloseToTrayEnabledState = getCloseToTrayEnabledState;
-  window.getAutoUpdateEnabledState = getAutoUpdateEnabledState;
-  window.getInstallBetaVersionsState = getInstallBetaVersionsState;
-  window.getIsMenuOpenState = getIsMenuOpenState;
-  window.getActiveMenuTabState = getActiveMenuTabState;
-  window.setAdvancedModeState = setAdvancedModeState;
-  window.setDeveloperModeState = setDeveloperModeState;
-  window.setFaderInterpolationEnabledState = setFaderInterpolationEnabledState;
-  window.setSoftTakeoverEnabledState = setSoftTakeoverEnabledState;
-  window.setSoftTakeoverThresholdState = setSoftTakeoverThresholdState;
-  window.setShowFractionalNumbersState = setShowFractionalNumbersState;
-  window.setShowFractionalOnlyLowState = setShowFractionalOnlyLowState;
-  window.setVolumeCurveEnabledState = setVolumeCurveEnabledState;
-  window.setVolumeCurveTypeState = setVolumeCurveTypeState;
-  window.setVolumeCurveAmountState = setVolumeCurveAmountState;
-  window.setProfileToolbarSwitcherEnabledState =
-    setProfileToolbarSwitcherEnabledState;
-  window.setVolumeHudEnabledState = setVolumeHudEnabledState;
-  window.setVolumeHudPositionState = setVolumeHudPositionState;
-  window.setVolumeHudOrientationState = setVolumeHudOrientationState;
-  window.setVolumeHudShowIconState = setVolumeHudShowIconState;
-  window.setVolumeHudShowTitleState = setVolumeHudShowTitleState;
-  window.setVolumeHudShowSubtitleState = setVolumeHudShowSubtitleState;
-  window.setVolumeHudShowPercentState = setVolumeHudShowPercentState;
-  window.setVolumeHudShowMeterState = setVolumeHudShowMeterState;
-  window.setMediaControllerVisibleState = setMediaControllerVisibleState;
-  window.setMediaControllerTargetAppIdState =
-    setMediaControllerTargetAppIdState;
-  window.setCloseToTrayEnabledState = setCloseToTrayEnabledState;
-  window.setAutoUpdateEnabledState = setAutoUpdateEnabledState;
-  window.setInstallBetaVersionsState = setInstallBetaVersionsState;
-  window.setMenuOpenState = setMenuOpenState;
-  window.setActiveMenuTabState = setActiveMenuTabState;
-})(window);
+  export {
+    initUiStore,
+    getUiState,
+    getUiSettingsState,
+    getUiSessionState,
+    getUiMenuState,
+    subscribeUiState,
+    setUiSettingsState,
+    patchUiSettingsState,
+    setUiSessionState,
+    patchUiSessionState,
+    setUiMenuState,
+    patchUiMenuState,
+    resetSessionUiMenuState,
+    getAdvancedModeEnabledState,
+    getDeveloperModeEnabledState,
+    getDeveloperModeActiveState,
+    getFaderInterpolationEnabledState,
+    getSoftTakeoverEnabledState,
+    getSoftTakeoverThresholdState,
+    getShowFractionalNumbersState,
+    getShowFractionalOnlyLowState,
+    getVolumeCurveEnabledState,
+    getVolumeCurveTypeState,
+    getVolumeCurveAmountState,
+    getProfileToolbarSwitcherEnabledState,
+    getVolumeHudEnabledState,
+    getVolumeHudPositionState,
+    getVolumeHudOrientationState,
+    getVolumeHudShowIconState,
+    getVolumeHudShowTitleState,
+    getVolumeHudShowSubtitleState,
+    getVolumeHudShowPercentState,
+    getVolumeHudShowMeterState,
+    getMediaControllerVisibleState,
+    getMediaControllerTargetAppIdState,
+    getCloseToTrayEnabledState,
+    getAutoUpdateEnabledState,
+    getInstallBetaVersionsState,
+    getIsMenuOpenState,
+    getActiveMenuTabState,
+    setAdvancedModeState,
+    setDeveloperModeState,
+    setFaderInterpolationEnabledState,
+    setSoftTakeoverEnabledState,
+    setSoftTakeoverThresholdState,
+    setShowFractionalNumbersState,
+    setShowFractionalOnlyLowState,
+    setVolumeCurveEnabledState,
+    setVolumeCurveTypeState,
+    setVolumeCurveAmountState,
+    setProfileToolbarSwitcherEnabledState,
+    setVolumeHudEnabledState,
+    setVolumeHudPositionState,
+    setVolumeHudOrientationState,
+    setVolumeHudShowIconState,
+    setVolumeHudShowTitleState,
+    setVolumeHudShowSubtitleState,
+    setVolumeHudShowPercentState,
+    setVolumeHudShowMeterState,
+    setMediaControllerVisibleState,
+    setMediaControllerTargetAppIdState,
+    setCloseToTrayEnabledState,
+    setAutoUpdateEnabledState,
+    setInstallBetaVersionsState,
+    setMenuOpenState,
+    setActiveMenuTabState
+  };
+
+  if (typeof window !== 'undefined') {
+    window.initUiStore = initUiStore; // TODO(stage5-1) удалить
+    window.getUiState = getUiState; // TODO(stage5-1) удалить
+    window.getUiSettingsState = getUiSettingsState; // TODO(stage5-1) удалить
+    window.getUiSessionState = getUiSessionState; // TODO(stage5-1) удалить
+    window.getUiMenuState = getUiMenuState; // TODO(stage5-1) удалить
+    window.subscribeUiState = subscribeUiState; // TODO(stage5-1) удалить
+    window.setUiSettingsState = setUiSettingsState; // TODO(stage5-1) удалить
+    window.patchUiSettingsState = patchUiSettingsState; // TODO(stage5-1) удалить
+    window.setUiSessionState = setUiSessionState; // TODO(stage5-1) удалить
+    window.patchUiSessionState = patchUiSessionState; // TODO(stage5-1) удалить
+    window.setUiMenuState = setUiMenuState; // TODO(stage5-1) удалить
+    window.patchUiMenuState = patchUiMenuState; // TODO(stage5-1) удалить
+    window.resetSessionUiMenuState = resetSessionUiMenuState; // TODO(stage5-1) удалить
+    window.getAdvancedModeEnabledState = getAdvancedModeEnabledState; // TODO(stage5-1) удалить
+    window.getDeveloperModeEnabledState = getDeveloperModeEnabledState; // TODO(stage5-1) удалить
+    window.getDeveloperModeActiveState = getDeveloperModeActiveState; // TODO(stage5-1) удалить
+    window.getFaderInterpolationEnabledState = getFaderInterpolationEnabledState; // TODO(stage5-1) удалить
+    window.getSoftTakeoverEnabledState = getSoftTakeoverEnabledState; // TODO(stage5-1) удалить
+    window.getSoftTakeoverThresholdState = getSoftTakeoverThresholdState; // TODO(stage5-1) удалить
+    window.getShowFractionalNumbersState = getShowFractionalNumbersState; // TODO(stage5-1) удалить
+    window.getShowFractionalOnlyLowState = getShowFractionalOnlyLowState; // TODO(stage5-1) удалить
+    window.getVolumeCurveEnabledState = getVolumeCurveEnabledState; // TODO(stage5-1) удалить
+    window.getVolumeCurveTypeState = getVolumeCurveTypeState; // TODO(stage5-1) удалить
+    window.getVolumeCurveAmountState = getVolumeCurveAmountState; // TODO(stage5-1) удалить
+    window.getProfileToolbarSwitcherEnabledState = getProfileToolbarSwitcherEnabledState; // TODO(stage5-1) удалить
+    window.getVolumeHudEnabledState = getVolumeHudEnabledState; // TODO(stage5-1) удалить
+    window.getVolumeHudPositionState = getVolumeHudPositionState; // TODO(stage5-1) удалить
+    window.getVolumeHudOrientationState = getVolumeHudOrientationState; // TODO(stage5-1) удалить
+    window.getVolumeHudShowIconState = getVolumeHudShowIconState; // TODO(stage5-1) удалить
+    window.getVolumeHudShowTitleState = getVolumeHudShowTitleState; // TODO(stage5-1) удалить
+    window.getVolumeHudShowSubtitleState = getVolumeHudShowSubtitleState; // TODO(stage5-1) удалить
+    window.getVolumeHudShowPercentState = getVolumeHudShowPercentState; // TODO(stage5-1) удалить
+    window.getVolumeHudShowMeterState = getVolumeHudShowMeterState; // TODO(stage5-1) удалить
+    window.getMediaControllerVisibleState = getMediaControllerVisibleState; // TODO(stage5-1) удалить
+    window.getMediaControllerTargetAppIdState = getMediaControllerTargetAppIdState; // TODO(stage5-1) удалить
+    window.getCloseToTrayEnabledState = getCloseToTrayEnabledState; // TODO(stage5-1) удалить
+    window.getAutoUpdateEnabledState = getAutoUpdateEnabledState; // TODO(stage5-1) удалить
+    window.getInstallBetaVersionsState = getInstallBetaVersionsState; // TODO(stage5-1) удалить
+    window.getIsMenuOpenState = getIsMenuOpenState; // TODO(stage5-1) удалить
+    window.getActiveMenuTabState = getActiveMenuTabState; // TODO(stage5-1) удалить
+    window.setAdvancedModeState = setAdvancedModeState; // TODO(stage5-1) удалить
+    window.setDeveloperModeState = setDeveloperModeState; // TODO(stage5-1) удалить
+    window.setFaderInterpolationEnabledState = setFaderInterpolationEnabledState; // TODO(stage5-1) удалить
+    window.setSoftTakeoverEnabledState = setSoftTakeoverEnabledState; // TODO(stage5-1) удалить
+    window.setSoftTakeoverThresholdState = setSoftTakeoverThresholdState; // TODO(stage5-1) удалить
+    window.setShowFractionalNumbersState = setShowFractionalNumbersState; // TODO(stage5-1) удалить
+    window.setShowFractionalOnlyLowState = setShowFractionalOnlyLowState; // TODO(stage5-1) удалить
+    window.setVolumeCurveEnabledState = setVolumeCurveEnabledState; // TODO(stage5-1) удалить
+    window.setVolumeCurveTypeState = setVolumeCurveTypeState; // TODO(stage5-1) удалить
+    window.setVolumeCurveAmountState = setVolumeCurveAmountState; // TODO(stage5-1) удалить
+    window.setProfileToolbarSwitcherEnabledState = setProfileToolbarSwitcherEnabledState; // TODO(stage5-1) удалить
+    window.setVolumeHudEnabledState = setVolumeHudEnabledState; // TODO(stage5-1) удалить
+    window.setVolumeHudPositionState = setVolumeHudPositionState; // TODO(stage5-1) удалить
+    window.setVolumeHudOrientationState = setVolumeHudOrientationState; // TODO(stage5-1) удалить
+    window.setVolumeHudShowIconState = setVolumeHudShowIconState; // TODO(stage5-1) удалить
+    window.setVolumeHudShowTitleState = setVolumeHudShowTitleState; // TODO(stage5-1) удалить
+    window.setVolumeHudShowSubtitleState = setVolumeHudShowSubtitleState; // TODO(stage5-1) удалить
+    window.setVolumeHudShowPercentState = setVolumeHudShowPercentState; // TODO(stage5-1) удалить
+    window.setVolumeHudShowMeterState = setVolumeHudShowMeterState; // TODO(stage5-1) удалить
+    window.setMediaControllerVisibleState = setMediaControllerVisibleState; // TODO(stage5-1) удалить
+    window.setMediaControllerTargetAppIdState = setMediaControllerTargetAppIdState; // TODO(stage5-1) удалить
+    window.setCloseToTrayEnabledState = setCloseToTrayEnabledState; // TODO(stage5-1) удалить
+    window.setAutoUpdateEnabledState = setAutoUpdateEnabledState; // TODO(stage5-1) удалить
+    window.setInstallBetaVersionsState = setInstallBetaVersionsState; // TODO(stage5-1) удалить
+    window.setMenuOpenState = setMenuOpenState; // TODO(stage5-1) удалить
+    window.setActiveMenuTabState = setActiveMenuTabState; // TODO(stage5-1) удалить
+  }
+

@@ -241,3 +241,10 @@ pub fn set_default_audio_device(
         }
     }
 }
+
+#[tauri::command]
+pub fn set_tracked_audio_processes(processes: Vec<String>) -> Value {
+    crate::audio::set_tracked_audio_processes(processes);
+    json!({ "success": true })
+}
+

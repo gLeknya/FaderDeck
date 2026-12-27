@@ -1,7 +1,9 @@
 use super::focus::from_wide_slice;
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -13,6 +15,14 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
+
+static PROCESS_CATALOG_CACHE: RwLock<Option<(Instant, Vec<ProcessCatalogEntry>)>> = RwLock::new(None);
+const PROCESS_CATALOG_TTL: Duration = Duration::from_millis(2500);
+
+pub fn invalidate_process_catalog_cache() {
+    let mut guard = PROCESS_CATALOG_CACHE.write();
+    *guard = None;
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessCatalogEntry {
@@ -30,6 +40,26 @@ pub struct ProcessCatalogEntry {
 }
 
 pub fn list_running_processes() -> Vec<ProcessCatalogEntry> {
+    {
+        let guard = PROCESS_CATALOG_CACHE.read();
+        if let Some((cached_at, ref list)) = *guard {
+            if cached_at.elapsed() < PROCESS_CATALOG_TTL {
+                return list.clone();
+            }
+        }
+    }
+
+    let list = scan_running_processes_internal();
+
+    {
+        let mut guard = PROCESS_CATALOG_CACHE.write();
+        *guard = Some((Instant::now(), list.clone()));
+    }
+
+    list
+}
+
+fn scan_running_processes_internal() -> Vec<ProcessCatalogEntry> {
     unsafe {
         let snapshot = match CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
             Ok(s) => s,

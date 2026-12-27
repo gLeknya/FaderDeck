@@ -268,12 +268,7 @@ export function initCornerBite() {
   }, { passive: true });
 
   window.__cornerBiteController = cornerController;
-  window.__cornerBiteBridge = {
-    notifyMenuTransition,
-    syncCornerToMenuWidth,
-    syncBottomPlayerShape,
-    initBottomPlayerCornerBite
-  };
+  window.__cornerBiteBridge = cornerBiteBridge;
 
   // Initial syncs
   syncCornerToMenuWidth();
@@ -281,6 +276,16 @@ export function initCornerBite() {
 
   return cornerController;
 }
+
+export const cornerBiteBridge = {
+  notifyMenuTransition,
+  syncCornerToMenuWidth,
+  syncBottomPlayerShape,
+  initBottomPlayerCornerBite,
+  initCornerBite
+};
+
+export default cornerBiteBridge;
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {

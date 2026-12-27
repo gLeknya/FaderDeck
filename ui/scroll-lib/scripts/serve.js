@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+const demoDir = path.resolve(__dirname, '../../../tools/demo/scroll-lib');
 
 const port = process.env.PORT || 3000;
 
@@ -19,12 +20,14 @@ const mimeTypes = {
 };
 
 const server = http.createServer((req, res) => {
-  let urlPath = req.url === '/' ? '/demo/index.html' : req.url;
+  let urlPath = req.url === '/' ? '/index.html' : req.url;
   
   // Remove query strings
   urlPath = urlPath.split('?')[0];
 
-  const filePath = path.join(rootDir, urlPath);
+  const filePath = urlPath.startsWith('/styles/')
+    ? path.join(rootDir, urlPath)
+    : path.join(demoDir, urlPath.replace(/^\/demo\//, '/'));
   const ext = path.extname(filePath).toLowerCase();
 
   fs.stat(filePath, (err, stats) => {

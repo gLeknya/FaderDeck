@@ -172,9 +172,52 @@ fn perf_baseline_benchmark() {
     let _ = _worker.join();
     let threads_after = get_process_thread_count(current_pid);
     println!("Thread count after cooldown     : {}", threads_after);
+
+    // 4. Measure midir Driver Callback Latency (10,000 synthetic events)
+    let worker = faderdeck_lib::audio::get_audio_worker();
+    let cb_iterations = 10_000;
+    let mut cb_latencies_ns = Vec::with_capacity(cb_iterations);
+
+    // Warmup (100 events)
+    for i in 0..100 {
+        let msg = [0xB0, (i % 8) as u8, (i % 128) as u8];
+        worker.on_incoming_midi_bytes(&msg);
+    }
+
+    for i in 0..cb_iterations {
+        let msg = [0xB0, (i % 8) as u8, (i % 128) as u8];
+        let t_start = Instant::now();
+        worker.on_incoming_midi_bytes(&msg);
+        let t_elapsed = t_start.elapsed();
+        cb_latencies_ns.push(t_elapsed.as_nanos() as u64);
+    }
+
+    cb_latencies_ns.sort_unstable();
+    let cb_min_ns = cb_latencies_ns[0];
+    let cb_max_ns = cb_latencies_ns[cb_latencies_ns.len() - 1];
+    let cb_sum_ns: u64 = cb_latencies_ns.iter().sum();
+    let cb_avg_ns = cb_sum_ns as f64 / cb_iterations as f64;
+    let cb_p50_ns = cb_latencies_ns[(cb_iterations * 50) / 100];
+    let cb_p90_ns = cb_latencies_ns[(cb_iterations * 90) / 100];
+    let cb_p99_ns = cb_latencies_ns[(cb_iterations * 99) / 100];
+
+    let cb_avg_us = cb_avg_ns / 1000.0;
+    let cb_p50_us = cb_p50_ns as f64 / 1000.0;
+    let cb_p90_us = cb_p90_ns as f64 / 1000.0;
+    let cb_p99_us = cb_p99_ns as f64 / 1000.0;
+    let cb_min_us = cb_min_ns as f64 / 1000.0;
+    let cb_max_us = cb_max_ns as f64 / 1000.0;
+
+    println!("\n--- [PERF-3 Callback Benchmark] midir Driver Callback Latency (10,000 synthetic events) ---");
+    println!("Min callback latency     : {:.3} us ({} ns)", cb_min_us, cb_min_ns);
+    println!("Average callback latency : {:.3} us ({:.1} ns)  [TARGET: < 5.0 us]", cb_avg_us, cb_avg_ns);
+    println!("Median (p50)             : {:.3} us ({} ns)", cb_p50_us, cb_p50_ns);
+    println!("90th percentile (p90)    : {:.3} us ({} ns)", cb_p90_us, cb_p90_ns);
+    println!("99th percentile (p99)    : {:.3} us ({} ns)", cb_p99_us, cb_p99_ns);
+    println!("Max callback latency     : {:.3} us ({} ns)", cb_max_us, cb_max_ns);
     println!("========================================================\n");
 
     // Output JSON line for programmatic parsing
-    println!("PERF_JSON:{{\"sessions\":{},\"target\":\"{}\",\"min_us\":{},\"avg_us\":{:.1},\"p50_us\":{},\"p90_us\":{},\"p99_us\":{},\"max_us\":{},\"threads_before\":{},\"threads_peak\":{},\"threads_after\":{}}}",
-        sessions.len(), target_process, min_us, avg_us, p50_us, p90_us, p99_us, max_us, threads_before, threads_peak, threads_after);
+    println!("PERF_JSON:{{\"sessions\":{},\"target\":\"{}\",\"min_us\":{},\"avg_us\":{:.1},\"p50_us\":{},\"p90_us\":{},\"p99_us\":{},\"max_us\":{},\"threads_before\":{},\"threads_peak\":{},\"threads_after\":{},\"cb_avg_us\":{:.3},\"cb_p99_us\":{:.3}}}",
+        sessions.len(), target_process, min_us, avg_us, p50_us, p90_us, p99_us, max_us, threads_before, threads_peak, threads_after, cb_avg_us, cb_p99_us);
 }

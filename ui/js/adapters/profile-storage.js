@@ -1,58 +1,65 @@
-(function initProfileStorage(window) {
-  const PROFILE_STORAGE_KEYS = Object.freeze({
-    rendererProfile: 'mixer_profile',
-    currentProfile: 'faderdeck_current_profile',
-    preferences: 'faderdeck_profile_preferences'
-  });
-  const storage = window.localStorageAdapter;
+import { localStorageAdapter } from './local-storage.js';
 
-  function loadRendererProfileSnapshot(fallback = null) {
-    return (
-      storage?.getJson(PROFILE_STORAGE_KEYS.rendererProfile, fallback) ??
-      fallback
-    );
+export const PROFILE_STORAGE_KEYS = Object.freeze({
+  rendererProfile: 'mixer_profile',
+  currentProfile: 'faderdeck_current_profile',
+  preferences: 'faderdeck_profile_preferences'
+});
+
+const storage = localStorageAdapter;
+
+export function loadRendererProfileSnapshot(fallback = null) {
+  return (
+    storage?.getJson(PROFILE_STORAGE_KEYS.rendererProfile, fallback) ??
+    fallback
+  );
+}
+
+export function saveRendererProfileSnapshot(profile) {
+  storage?.setJson(PROFILE_STORAGE_KEYS.rendererProfile, profile);
+  return profile;
+}
+
+export function readCurrentProfileName(fallback = '') {
+  return (
+    storage?.getItem(PROFILE_STORAGE_KEYS.currentProfile, fallback) ||
+    fallback
+  );
+}
+
+export function writeCurrentProfileName(profileName = '') {
+  if (profileName) {
+    storage?.setItem(PROFILE_STORAGE_KEYS.currentProfile, profileName);
+  } else {
+    storage?.removeItem(PROFILE_STORAGE_KEYS.currentProfile);
   }
 
-  function saveRendererProfileSnapshot(profile) {
-    storage?.setJson(PROFILE_STORAGE_KEYS.rendererProfile, profile);
-    return profile;
-  }
+  return profileName || '';
+}
 
-  function readCurrentProfileName(fallback = '') {
-    return (
-      storage?.getItem(PROFILE_STORAGE_KEYS.currentProfile, fallback) ||
-      fallback
-    );
-  }
+export function readProfilePreferences(fallback = {}) {
+  return (
+    storage?.getJson(PROFILE_STORAGE_KEYS.preferences, fallback) ?? fallback
+  );
+}
 
-  function writeCurrentProfileName(profileName = '') {
-    if (profileName) {
-      storage?.setItem(PROFILE_STORAGE_KEYS.currentProfile, profileName);
-    } else {
-      storage?.removeItem(PROFILE_STORAGE_KEYS.currentProfile);
-    }
+export function writeProfilePreferences(preferences = {}) {
+  storage?.setJson(PROFILE_STORAGE_KEYS.preferences, preferences);
+  return preferences;
+}
 
-    return profileName || '';
-  }
+export const profileStorage = Object.freeze({
+  keys: PROFILE_STORAGE_KEYS,
+  loadRendererProfileSnapshot,
+  saveRendererProfileSnapshot,
+  readCurrentProfileName,
+  writeCurrentProfileName,
+  readProfilePreferences,
+  writeProfilePreferences
+});
 
-  function readProfilePreferences(fallback = {}) {
-    return (
-      storage?.getJson(PROFILE_STORAGE_KEYS.preferences, fallback) ?? fallback
-    );
-  }
+if (typeof window !== 'undefined') {
+  window.profileStorage = profileStorage; // TODO(stage5-1) удалить
+}
 
-  function writeProfilePreferences(preferences = {}) {
-    storage?.setJson(PROFILE_STORAGE_KEYS.preferences, preferences);
-    return preferences;
-  }
-
-  window.profileStorage = Object.freeze({
-    keys: PROFILE_STORAGE_KEYS,
-    loadRendererProfileSnapshot,
-    saveRendererProfileSnapshot,
-    readCurrentProfileName,
-    writeCurrentProfileName,
-    readProfilePreferences,
-    writeProfilePreferences
-  });
-})(window);
+export default profileStorage;

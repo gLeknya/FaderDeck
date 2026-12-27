@@ -67,14 +67,14 @@ pub fn get_app_info() -> Value {
     serde_json::to_value(info).unwrap_or_else(|_| {
         json!({
             "name": "FaderDeck",
-            "version": "0.8.3b",
+            "version": "0.8.5",
             "platform": "win32",
             "arch": "x64",
             "engine": "tauri_v2_rust",
-            "releaseChannel": "beta",
-            "releaseChannelCode": "b",
-            "releaseBadgeLabel": "beta",
-            "releaseChannelName": "Beta",
+            "releaseChannel": "stable",
+            "releaseChannelCode": "",
+            "releaseBadgeLabel": "",
+            "releaseChannelName": "Stable",
             "updatedAt": null,
             "bugReportUrl": "https://github.com/gLeknya/FaderDeck/issues",
             "releasesUrl": "https://github.com/gLeknya/FaderDeck/releases"
@@ -164,6 +164,7 @@ pub fn set_close_to_tray_enabled(enabled: bool) -> Value {
 
 #[tauri::command]
 pub fn exit_app(app: AppHandle) {
+    crate::audio::worker::get_audio_worker().shutdown();
     app.exit(0);
 }
 
@@ -190,10 +191,10 @@ mod tests {
     #[test]
     fn test_get_app_info() {
         let info = get_app_info();
-        assert_eq!(info["version"], "0.8.3b");
-        assert_eq!(info["releaseChannel"], "beta");
-        assert_eq!(info["releaseChannelCode"], "b");
-        assert_eq!(info["releaseBadgeLabel"], "beta");
+        assert_eq!(info["version"], "0.8.5");
+        assert_eq!(info["releaseChannel"], "stable");
+        assert_eq!(info["releaseChannelCode"], "");
+        assert_eq!(info["releaseBadgeLabel"], "");
         assert!(info["updatedAt"].is_string());
     }
 }

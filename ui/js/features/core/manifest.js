@@ -10,7 +10,6 @@ export const coreFeatureScripts = [
   '../i18n.js',
   '../toasts.js',
   '../state/store.js',
-  '../state/layout-store.js',
   '../state/app-state.js',
   '../state/ui-store.js',
   '../runtime/audio-runtime.js',

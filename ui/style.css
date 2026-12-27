@@ -1,5 +1,3 @@
-@import './fd-switch.css';
-
 :root {
   --color-bg: #101010;
   --color-bg-elevated: #171717;
@@ -72,6 +70,11 @@ body.modal-open {
   z-index: 30;
   border-bottom: 1px solid var(--color-border);
   transition: border-color 0.2s ease;
+}
+
+.toolbar:has(.fdd-raise),
+.toolbar:has(.fdd-open) {
+  z-index: 40;
 }
 
 .toolbar::after {
@@ -217,12 +220,6 @@ body.modal-open {
   background: #2a2a2a;
 }
 
-.layout-edit-toggle.active {
-  background: #f5f5f5;
-  color: #111;
-  border-color: rgba(255, 255, 255, 0.8);
-}
-
 .window-controls {
   display: flex;
   align-items: center;
@@ -247,9 +244,13 @@ body.modal-open {
 }
 
 .window-btn svg {
-  width: 12px;
-  height: 12px;
-  fill: currentColor;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .window-btn:hover {
@@ -331,6 +332,19 @@ select {
 
 .fdd.fdd-raise .fdd-card {
   z-index: 100;
+}
+
+.fdd-host-raise {
+  position: relative;
+  z-index: 50;
+}
+
+.fdd.fdd-open .fdd-chev {
+  transform: translateY(calc(var(--fdd-pad, 6px) - (var(--fdd-head, 38px) - var(--fdd-item-h, 32px)) / 2)) rotate(180deg);
+}
+
+.fdd.fdd-dir-up.fdd-open .fdd-chev {
+  transform: translateY(calc(-1 * (var(--fdd-pad, 6px) - (var(--fdd-head, 38px) - var(--fdd-item-h, 32px)) / 2)));
 }
 
 #mediaControllerTargetSettingsSelect {
@@ -451,9 +465,13 @@ select {
 }
 
 .menu-icon-tab svg {
-  width: 22px;
-  height: 22px;
-  fill: currentColor;
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .menu-panel-overlay {
@@ -747,214 +765,9 @@ select {
   flex: 0 0 auto;
 }
 
-.layout-edit-mode .surface-layout-item {
-  cursor: grab;
-}
-
-.surface-layout-item.is-dragging-layout-item {
-  opacity: 0.48;
-}
-
 .surface-layout-item--standalone {
   width: 92px;
   height: 92px;
-}
-
-.surface-layout-item.is-drop-before::before,
-.surface-layout-item.is-drop-after::after {
-  content: '';
-  position: absolute;
-  z-index: 5;
-  pointer-events: none;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
-}
-
-.surface-layout-item--channel.is-drop-before::before,
-.surface-layout-item--channel.is-drop-after::after {
-  top: 12px;
-  bottom: 12px;
-  width: 4px;
-  border-radius: 999px;
-}
-
-.surface-layout-item--channel.is-drop-before::before {
-  left: -11px;
-}
-
-.surface-layout-item--channel.is-drop-after::after {
-  right: -11px;
-}
-
-.surface-layout-item--standalone.is-drop-before::before,
-.surface-layout-item--standalone.is-drop-after::after {
-  left: 10px;
-  right: 10px;
-  height: 4px;
-  border-radius: 999px;
-}
-
-.surface-layout-item--standalone.is-drop-before::before {
-  top: -8px;
-}
-
-.surface-layout-item--standalone.is-drop-after::after {
-  bottom: -8px;
-}
-
-.layout-edit-overlay {
-  position: absolute;
-  inset: 0;
-  border: 1px dashed rgba(255, 255, 255, 0.28);
-  border-radius: 20px;
-  background: rgba(10, 10, 10, 0.6);
-  color: #fff;
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  padding: 10px;
-  cursor: pointer;
-  z-index: 3;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.surface-layout-item--standalone .layout-edit-overlay {
-  border-radius: 16px;
-  padding: 8px;
-}
-
-.layout-edit-overlay:hover,
-.layout-edit-overlay.is-hovered {
-  border-color: rgba(255, 255, 255, 0.5);
-  background: rgba(10, 10, 10, 0.68);
-}
-
-.layout-edit-overlay.is-selected,
-.surface-layout-item.is-selected .layout-edit-overlay {
-  border-color: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
-  background: rgba(20, 20, 20, 0.72);
-}
-
-.layout-edit-overlay__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.layout-item-mini-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 6;
-  display: flex;
-  gap: 6px;
-}
-
-.layout-item-mini-action {
-  width: 24px;
-  height: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(12, 12, 12, 0.9);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
-}
-
-.layout-item-mini-action:hover {
-  border-color: rgba(255, 255, 255, 0.45);
-  background: rgba(28, 28, 28, 0.96);
-}
-
-.layout-spacer-shell {
-  display: flex;
-}
-
-.layout-spacer {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px dashed rgba(255, 255, 255, 0.12);
-  border-radius: 18px;
-}
-
-.layout-spacer--channel {
-  width: calc(36px * var(--layout-spacer-size, 1));
-  min-height: 332px;
-}
-
-.layout-spacer--standalone {
-  width: 100%;
-  height: 100%;
-  border-radius: 16px;
-}
-
-.layout-spacer[data-layout-spacer-size='2'] {
-  --layout-spacer-size: 2;
-}
-
-.layout-spacer[data-layout-spacer-size='3'] {
-  --layout-spacer-size: 3;
-}
-
-.layout-spacer[data-layout-spacer-size='4'] {
-  --layout-spacer-size: 4;
-}
-
-.layout-zone-insert {
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--color-text-secondary);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  text-align: center;
-  padding: 10px;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease,
-    color 0.2s ease;
-}
-
-.layout-zone-insert:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--color-text);
-}
-
-.layout-zone-insert--channel {
-  width: 88px;
-  min-height: 88px;
-  align-self: flex-start;
-}
-
-.layout-zone-insert--standalone {
-  width: 92px;
-  height: 92px;
-}
-
-.layout-zone-insert__plus {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.layout-zone-insert__label {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
 }
 
 .add-channel-strip.is-disabled,
@@ -1242,8 +1055,7 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .channel-side-button,
-.standalone-button,
-.standalone-add-strip {
+.standalone-button {
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border);
   border-radius: 16px;
@@ -1271,8 +1083,7 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .channel-side-button:hover,
-.standalone-button:hover,
-.standalone-add-strip:hover {
+.standalone-button:hover {
   border-color: rgba(255, 255, 255, 0.22);
   background: #212121;
 }
@@ -1548,7 +1359,23 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .standalone-add-strip {
+  background: transparent;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
   color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background 0.2s;
+}
+
+.standalone-add-strip:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .media-controller-shell {
@@ -2068,9 +1895,9 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   background: rgba(6, 6, 6, 0.46);
   backdrop-filter: blur(0);
   transition:
-    opacity 0.22s ease,
-    background 0.22s ease,
-    backdrop-filter 0.24s ease;
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    backdrop-filter 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal--entity-editor.active {
@@ -2095,19 +1922,19 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   opacity: 0;
   transform: translateY(14px) scale(0.985);
   transition:
-    opacity 0.22s ease,
-    transform 0.24s ease,
-    width 0.24s ease,
-    gap 0.24s ease;
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    gap 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .entity-edit-shell.is-preview-entering {
   opacity: 1;
   transform: none;
   transition:
-    opacity 0.18s ease,
-    width 0.24s ease,
-    gap 0.24s ease;
+    opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    gap 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .entity-edit-shell.entity-edit-side-open {
@@ -2116,8 +1943,8 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .entity-edit-shell.entity-edit-side-closing {
-  width: min(1170px, calc(100vw - 96px));
-  max-width: 1170px;
+  width: min(900px, calc(100vw - 112px));
+  max-width: 900px;
 }
 
 .modal--entity-editor.is-visible .entity-edit-shell {
@@ -2128,13 +1955,14 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 .modal--entity-editor.is-closing .entity-edit-shell {
   opacity: 0;
   transform: translateY(10px) scale(0.989);
+  transition:
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .entity-edit-dialog-window {
   transform: translateX(0);
-  transition:
-    box-shadow 0.24s ease,
-    transform 0.24s ease;
+  transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .entity-edit-shell.entity-edit-side-open .entity-edit-dialog-window {
@@ -2142,7 +1970,7 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .entity-edit-shell.entity-edit-side-closing .entity-edit-dialog-window {
-  transform: translateX(2px);
+  transform: translateX(0);
 }
 
 .entity-edit-preview-column {
@@ -2156,7 +1984,7 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   justify-content: center;
   padding-top: 0;
   transform: translateX(0);
-  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .entity-edit-shell.entity-edit-side-open .entity-edit-preview-column {
@@ -2164,7 +1992,7 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 }
 
 .entity-edit-shell.entity-edit-side-closing .entity-edit-preview-column {
-  transform: translateX(2px);
+  transform: translateX(0);
 }
 
 .entity-edit-preview-label {
@@ -2270,16 +2098,9 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   min-height: 560px;
   height: min(100%, calc(100vh - 88px));
   max-height: calc(100vh - 88px);
-  border-radius: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      rgba(255, 255, 255, 0.06),
-      transparent 34%
-    ),
-    rgba(28, 28, 28, 0.96);
-  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.42);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   overflow: visible;
   display: flex;
 }
@@ -2291,9 +2112,20 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 
 .entity-edit-main-shell {
   position: relative;
+  z-index: 2;
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    radial-gradient(
+      circle at 0% 0%,
+      rgba(255, 255, 255, 0.06),
+      transparent 34%
+    ),
+    #1c1c1c;
+  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.42);
 }
 
 .entity-edit-main-panel {
@@ -3018,28 +2850,41 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   left: calc(100% + 18px);
   right: auto;
   width: 254px;
+  z-index: 1;
   opacity: 0;
-  transform: translateX(-20px) scale(0.985);
+  visibility: hidden;
+  transform: translateX(calc(-100% - 50px));
   pointer-events: none;
   background: transparent;
   border: none;
   box-shadow: none;
   overflow: visible;
   transition:
-    opacity 0.22s ease,
-    transform 0.24s ease;
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0.34s;
 }
 
 .entity-edit-side-panel.is-open {
   opacity: 1;
-  transform: none;
+  visibility: visible;
+  transform: translateX(0);
   pointer-events: auto;
+  transition:
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0.34s;
 }
 
 .entity-edit-side-panel.is-closing {
   opacity: 0;
-  transform: translateX(44px);
+  visibility: visible;
+  transform: translateX(calc(-100% - 50px));
   pointer-events: none;
+  transition:
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.22s ease 0.08s,
+    visibility 0.34s;
 }
 
 .entity-edit-side-panel-inner {
@@ -3769,8 +3614,18 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   color: #111;
 }
 
-.entity-edit-button-select-field:has(.fdd-open) {
-  z-index: 12;
+.entity-edit-button-select-field:has(.fdd-raise),
+.entity-edit-button-select-field:has(.fdd-open),
+.entity-edit-button-select-shell:has(.fdd-raise),
+.entity-edit-button-select-shell:has(.fdd-open),
+.fdd-editor-mount:has(.fdd-raise),
+.fdd-editor-mount:has(.fdd-open) {
+  z-index: 50 !important;
+}
+
+.entity-edit-button-side-card:has(.fdd-raise),
+.entity-edit-button-side-card:has(.fdd-open) {
+  z-index: 40 !important;
 }
 
 .entity-edit-button-select-field .fdd {
@@ -4358,12 +4213,12 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
   will-change: left, top, width, height, opacity, transform;
   backface-visibility: hidden;
   transition:
-    left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-    top 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-    width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-    height 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.18s ease,
-    transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    left 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    top 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   filter: none !important;
 }
 
@@ -5794,9 +5649,13 @@ body.fader-interpolation-enabled .fader-track:not(.is-dragging) .fader-thumb {
 
 .profile-action-button svg,
 .profile-footer-button svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .profile-footer {

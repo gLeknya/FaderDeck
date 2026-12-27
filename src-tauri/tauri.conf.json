@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/config.schema.json",
   "productName": "FaderDeck",
-  "version": "0.8.3",
+  "version": "0.8.6",
   "identifier": "com.faderdeck.app",
   "build": {
-    "frontendDist": "../ui"
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "withGlobalTauri": true,
@@ -20,7 +21,9 @@
         "resizable": true,
         "decorations": false,
         "transparent": false,
-        "shadow": true
+        "shadow": true,
+        "visible": true,
+        "center": true
       },
       {
         "label": "volume-hud",
@@ -39,7 +42,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' asset: https://asset.localhost http://asset.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: https://asset.localhost http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;"
+      "csp": "default-src 'self' asset: https://asset.localhost http://asset.localhost; script-src 'self'; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob: asset: https://asset.localhost http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;"
     }
   },
   "bundle": {

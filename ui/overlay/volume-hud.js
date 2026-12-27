@@ -1,5 +1,6 @@
-(function initVolumeHudOverlay(window) {
-  const dom = {};
+import { volumeHud as bridgeInstance } from './volume-hud-bridge.js';
+
+const dom = {};
   let currentPresentation = {
     orientation: 'horizontal',
     showIcon: true,
@@ -161,14 +162,19 @@
   function init() {
     cacheDom();
 
-    window.volumeHud?.onUpdate?.((payload) => {
+    const hudBridge = bridgeInstance || window.volumeHud;
+
+    hudBridge?.onUpdate?.((payload) => {
       renderVolumeHud(payload);
     });
 
-    window.volumeHud?.onVisibilityChange?.((payload) => {
+    hudBridge?.onVisibilityChange?.((payload) => {
       syncVisibility(Boolean(payload?.visible));
     });
   }
 
-  window.addEventListener('DOMContentLoaded', init, { once: true });
-})(window);
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }

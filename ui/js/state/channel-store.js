@@ -1,26 +1,27 @@
-(function initChannelState(window) {
-  const {
-    CHANNEL_BUTTON_ACTION_TYPES,
-    CHANNEL_BUTTON_INDICATOR_TYPES,
-    CHANNEL_BUTTON_INDICATOR_BEHAVIORS,
-    CHANNEL_BUTTON_CONTENT_MODES,
-    CHANNEL_BUTTON_META_MODES,
-    CHANNEL_BUTTON_INTERACTION_MODES,
-    CHANNEL_TARGET_MODES,
-    CHANNEL_DEVICE_TARGET_FLOWS,
-    CHANNEL_BUTTON_ICON_KEYS,
-    MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
-    MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
-    DEFAULT_CHANNEL_BUTTON_ACTION_VALUE,
-    DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
-    createDefaultChannelCustomSettings,
-    cloneButtonEntity,
-    createChannelTarget,
-    createChannelDeviceTarget,
-    cloneChannelCustomSettings,
-    normalizeChannelTitleIconState,
-    cloneChannelEntity
-  } = window.channelModel;
+import {
+  CHANNEL_BUTTON_ACTION_TYPES,
+  CHANNEL_BUTTON_INDICATOR_TYPES,
+  CHANNEL_BUTTON_INDICATOR_BEHAVIORS,
+  CHANNEL_BUTTON_CONTENT_MODES,
+  CHANNEL_BUTTON_META_MODES,
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  CHANNEL_TARGET_MODES,
+  CHANNEL_DEVICE_TARGET_FLOWS,
+  CHANNEL_BUTTON_ICON_KEYS,
+  MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+  MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+  DEFAULT_CHANNEL_BUTTON_ACTION_VALUE,
+  DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+  createDefaultChannelCustomSettings,
+  cloneButtonEntity,
+  createChannelTarget,
+  createChannelDeviceTarget,
+  cloneChannelCustomSettings,
+  normalizeChannelTitleIconState,
+  cloneChannelEntity
+} from '../shared/channel-model.js';
+import { setAppState, getChannelsState } from './app-state.js';
+
 
   function clampChannelVolume(value) {
     const clampedValue = Math.max(0, Math.min(100, Number(value) || 0));
@@ -76,7 +77,8 @@
   function updateChannelState(channelId, updater, meta = {}) {
     let updatedChannel = null;
 
-    window.setAppState(
+    const setApp = setAppState || window.setAppState;
+    setApp(
       (previousState) => {
         const channelIndex = previousState.channels.findIndex(
           (channel) => channel.id === channelId
@@ -117,12 +119,14 @@
   }
 
   function createChannelState(overrides = {}, meta = {}) {
+    const getChannels = getChannelsState || window.getChannelsState;
     const nextChannel = createChannelStateModel(
-      window.getChannelsState().length + 1,
+      getChannels().length + 1,
       overrides
     );
 
-    window.setAppState(
+    const setApp = setAppState || window.setAppState;
+    setApp(
       (previousState) => ({
         ...previousState,
         channels: [...previousState.channels, nextChannel]
@@ -140,7 +144,8 @@
   function removeChannelState(channelId, meta = {}) {
     let removedChannel = null;
 
-    window.setAppState(
+    const setApp = setAppState || window.setAppState;
+    setApp(
       (previousState) => {
         const nextChannels = previousState.channels.filter((channel) => {
           const isTargetChannel = channel.id === channelId;
@@ -480,7 +485,8 @@
     const nextVolume = clampChannelVolume(volume);
     let updatedChannel = null;
 
-    window.setAppState(
+    const setApp = setAppState || window.setAppState;
+    setApp(
       (previousState) => {
         const channelIndex = previousState.channels.findIndex(
           (channel) => channel.id === channelId
@@ -778,55 +784,97 @@
     );
   }
 
-  window.createChannelStateModel = createChannelStateModel;
-  window.createDefaultChannelCustomSettingsState =
-    createDefaultChannelCustomSettings;
-  window.createChannelState = createChannelState;
-  window.updateChannelState = updateChannelState;
-  window.removeChannelState = removeChannelState;
-  window.renameChannelState = renameChannelState;
-  window.assignChannelAppState = assignChannelAppState;
-  window.clearChannelAppTargetState = clearChannelAppTargetState;
-  window.addChannelAppTargetState = addChannelAppTargetState;
-  window.removeChannelAppTargetState = removeChannelAppTargetState;
-  window.setChannelTargetModeState = setChannelTargetModeState;
-  window.setChannelDeviceTargetFlowState = setChannelDeviceTargetFlowState;
-  window.addChannelDeviceTargetState = addChannelDeviceTargetState;
-  window.removeChannelDeviceTargetState = removeChannelDeviceTargetState;
-  window.addChannelFocusExclusionState = addChannelFocusExclusionState;
-  window.removeChannelFocusExclusionState = removeChannelFocusExclusionState;
-  window.setChannelVolumeState = setChannelVolumeState;
-  window.dismissChannelBindHintState = dismissChannelBindHintState;
-  window.setChannelFaderMappingState = setChannelFaderMappingState;
-  window.setChannelConfiguredState = setChannelConfiguredState;
-  window.setChannelTitleIconState = setChannelTitleIconState;
-  window.setChannelIconState = setChannelIconState;
-  window.setChannelButtonPlacementState = setChannelButtonPlacementState;
-  window.setChannelCustomSettingsEnabledState =
-    setChannelCustomSettingsEnabledState;
-  window.updateChannelCustomSettingsState = updateChannelCustomSettingsState;
-  window.clearChannelFlashState = clearChannelFlashState;
-  window.addChannelButtonState = addChannelButtonState;
-  window.updateChannelButtonState = updateChannelButtonState;
-  window.removeChannelButtonState = removeChannelButtonState;
-  window.toggleChannelButtonState = toggleChannelButtonState;
-  window.cloneChannelButtonEntity = cloneButtonEntity;
-  window.CHANNEL_BUTTON_ACTION_TYPES = CHANNEL_BUTTON_ACTION_TYPES;
-  window.CHANNEL_BUTTON_INDICATOR_TYPES = CHANNEL_BUTTON_INDICATOR_TYPES;
-  window.CHANNEL_BUTTON_INDICATOR_BEHAVIORS =
-    CHANNEL_BUTTON_INDICATOR_BEHAVIORS;
-  window.CHANNEL_BUTTON_CONTENT_MODES = CHANNEL_BUTTON_CONTENT_MODES;
-  window.CHANNEL_BUTTON_META_MODES = CHANNEL_BUTTON_META_MODES;
-  window.CHANNEL_BUTTON_INTERACTION_MODES = CHANNEL_BUTTON_INTERACTION_MODES;
-  window.CHANNEL_TARGET_MODES = CHANNEL_TARGET_MODES;
-  window.CHANNEL_DEVICE_TARGET_FLOWS = CHANNEL_DEVICE_TARGET_FLOWS;
-  window.CHANNEL_BUTTON_ICON_KEYS = CHANNEL_BUTTON_ICON_KEYS;
-  window.MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD =
-    MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD;
-  window.MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD =
-    MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD;
-  window.DEFAULT_CHANNEL_BUTTON_ACTION_VALUE =
-    DEFAULT_CHANNEL_BUTTON_ACTION_VALUE;
-  window.DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD =
-    DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD;
-})(window);
+  export {
+    createChannelStateModel,
+    createDefaultChannelCustomSettings as createDefaultChannelCustomSettingsState,
+    createChannelState,
+    updateChannelState,
+    removeChannelState,
+    renameChannelState,
+    assignChannelAppState,
+    clearChannelAppTargetState,
+    addChannelAppTargetState,
+    removeChannelAppTargetState,
+    setChannelTargetModeState,
+    setChannelDeviceTargetFlowState,
+    addChannelDeviceTargetState,
+    removeChannelDeviceTargetState,
+    addChannelFocusExclusionState,
+    removeChannelFocusExclusionState,
+    setChannelVolumeState,
+    dismissChannelBindHintState,
+    setChannelFaderMappingState,
+    setChannelConfiguredState,
+    setChannelTitleIconState,
+    setChannelIconState,
+    setChannelButtonPlacementState,
+    setChannelCustomSettingsEnabledState,
+    updateChannelCustomSettingsState,
+    clearChannelFlashState,
+    addChannelButtonState,
+    updateChannelButtonState,
+    removeChannelButtonState,
+    toggleChannelButtonState,
+    cloneButtonEntity as cloneChannelButtonEntity,
+    CHANNEL_BUTTON_ACTION_TYPES,
+    CHANNEL_BUTTON_INDICATOR_TYPES,
+    CHANNEL_BUTTON_INDICATOR_BEHAVIORS,
+    CHANNEL_BUTTON_CONTENT_MODES,
+    CHANNEL_BUTTON_META_MODES,
+    CHANNEL_BUTTON_INTERACTION_MODES,
+    CHANNEL_TARGET_MODES,
+    CHANNEL_DEVICE_TARGET_FLOWS,
+    CHANNEL_BUTTON_ICON_KEYS,
+    MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+    MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD,
+    DEFAULT_CHANNEL_BUTTON_ACTION_VALUE,
+    DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD
+  };
+
+  if (typeof window !== 'undefined') {
+    window.createChannelStateModel = createChannelStateModel; // TODO(stage5-1) удалить
+    window.createDefaultChannelCustomSettingsState = createDefaultChannelCustomSettings; // TODO(stage5-1) удалить
+    window.createChannelState = createChannelState; // TODO(stage5-1) удалить
+    window.updateChannelState = updateChannelState; // TODO(stage5-1) удалить
+    window.removeChannelState = removeChannelState; // TODO(stage5-1) удалить
+    window.renameChannelState = renameChannelState; // TODO(stage5-1) удалить
+    window.assignChannelAppState = assignChannelAppState; // TODO(stage5-1) удалить
+    window.clearChannelAppTargetState = clearChannelAppTargetState; // TODO(stage5-1) удалить
+    window.addChannelAppTargetState = addChannelAppTargetState; // TODO(stage5-1) удалить
+    window.removeChannelAppTargetState = removeChannelAppTargetState; // TODO(stage5-1) удалить
+    window.setChannelTargetModeState = setChannelTargetModeState; // TODO(stage5-1) удалить
+    window.setChannelDeviceTargetFlowState = setChannelDeviceTargetFlowState; // TODO(stage5-1) удалить
+    window.addChannelDeviceTargetState = addChannelDeviceTargetState; // TODO(stage5-1) удалить
+    window.removeChannelDeviceTargetState = removeChannelDeviceTargetState; // TODO(stage5-1) удалить
+    window.addChannelFocusExclusionState = addChannelFocusExclusionState; // TODO(stage5-1) удалить
+    window.removeChannelFocusExclusionState = removeChannelFocusExclusionState; // TODO(stage5-1) удалить
+    window.setChannelVolumeState = setChannelVolumeState; // TODO(stage5-1) удалить
+    window.dismissChannelBindHintState = dismissChannelBindHintState; // TODO(stage5-1) удалить
+    window.setChannelFaderMappingState = setChannelFaderMappingState; // TODO(stage5-1) удалить
+    window.setChannelConfiguredState = setChannelConfiguredState; // TODO(stage5-1) удалить
+    window.setChannelTitleIconState = setChannelTitleIconState; // TODO(stage5-1) удалить
+    window.setChannelIconState = setChannelIconState; // TODO(stage5-1) удалить
+    window.setChannelButtonPlacementState = setChannelButtonPlacementState; // TODO(stage5-1) удалить
+    window.setChannelCustomSettingsEnabledState = setChannelCustomSettingsEnabledState; // TODO(stage5-1) удалить
+    window.updateChannelCustomSettingsState = updateChannelCustomSettingsState; // TODO(stage5-1) удалить
+    window.clearChannelFlashState = clearChannelFlashState; // TODO(stage5-1) удалить
+    window.addChannelButtonState = addChannelButtonState; // TODO(stage5-1) удалить
+    window.updateChannelButtonState = updateChannelButtonState; // TODO(stage5-1) удалить
+    window.removeChannelButtonState = removeChannelButtonState; // TODO(stage5-1) удалить
+    window.toggleChannelButtonState = toggleChannelButtonState; // TODO(stage5-1) удалить
+    window.cloneChannelButtonEntity = cloneButtonEntity; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_ACTION_TYPES = CHANNEL_BUTTON_ACTION_TYPES; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_INDICATOR_TYPES = CHANNEL_BUTTON_INDICATOR_TYPES; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_INDICATOR_BEHAVIORS = CHANNEL_BUTTON_INDICATOR_BEHAVIORS; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_CONTENT_MODES = CHANNEL_BUTTON_CONTENT_MODES; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_META_MODES = CHANNEL_BUTTON_META_MODES; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_INTERACTION_MODES = CHANNEL_BUTTON_INTERACTION_MODES; // TODO(stage5-1) удалить
+    window.CHANNEL_TARGET_MODES = CHANNEL_TARGET_MODES; // TODO(stage5-1) удалить
+    window.CHANNEL_DEVICE_TARGET_FLOWS = CHANNEL_DEVICE_TARGET_FLOWS; // TODO(stage5-1) удалить
+    window.CHANNEL_BUTTON_ICON_KEYS = CHANNEL_BUTTON_ICON_KEYS; // TODO(stage5-1) удалить
+    window.MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD = MIN_CHANNEL_BUTTON_INDICATOR_THRESHOLD; // TODO(stage5-1) удалить
+    window.MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD = MAX_CHANNEL_BUTTON_INDICATOR_THRESHOLD; // TODO(stage5-1) удалить
+    window.DEFAULT_CHANNEL_BUTTON_ACTION_VALUE = DEFAULT_CHANNEL_BUTTON_ACTION_VALUE; // TODO(stage5-1) удалить
+    window.DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD = DEFAULT_CHANNEL_BUTTON_INDICATOR_THRESHOLD; // TODO(stage5-1) удалить
+  }
+

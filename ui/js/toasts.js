@@ -271,6 +271,14 @@ function hideToast(toast, reason = 'dismiss') {
   }, 200);
 }
 
-window.showToast = showToast;
-window.showChoiceToast = showChoiceToast;
-window.hideToast = hideToast;
+export { showToast, showChoiceToast, hideToast };
+
+if (typeof window !== 'undefined') {
+  window.showToast = showToast; // TODO(stage5-1) удалить
+  window.showChoiceToast = showChoiceToast; // TODO(stage5-1) удалить
+  window.hideToast = hideToast; // TODO(stage5-1) удалить
+  window.toasts = { showToast, showChoiceToast, hideToast };
+}
+
+export default { showToast, showChoiceToast, hideToast };
+

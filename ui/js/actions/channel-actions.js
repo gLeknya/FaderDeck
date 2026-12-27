@@ -1,4 +1,32 @@
-(function initChannelActions(window) {
+import {
+  findChannelState,
+  getChannelsState,
+  getStandaloneButtonsState
+} from '../state/app-state.js';
+import { getMediaControllerTargetAppIdState } from '../state/ui-store.js';
+import {
+  normalizeVolumeValue,
+  CHANNEL_BUTTON_INTERACTION_MODES,
+  CHANNEL_BUTTON_ACTION_TYPES,
+  CHANNEL_TARGET_MODES
+} from '../shared/channel-model.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import { getApi as getBridgeApi } from '../adapters/api-bridge.js';
+import { getAvailableAudioApps } from '../runtime/audio-runtime.js';
+import {
+  getChannelButtonState,
+  requestChannelButtonRuntimeRefresh,
+  triggerChannelButtonPressRuntime,
+  toggleChannelButtonLatchRuntime
+} from '../runtime/channel-button-runtime.js';
+import {
+  setChannelVolumeState,
+  createChannelState,
+  removeChannelState,
+  updateChannelState,
+  setChannelFaderMappingState
+} from '../state/channel-store.js';
+
   const CHANNEL_BUTTON_UI_PUSH_RELEASE_MS = 180;
   const CHANNEL_BUTTON_PUSH_SEND_KEY_REPEAT_DELAY_MS = 240;
   const CHANNEL_BUTTON_PUSH_SEND_KEY_REPEAT_MS = 92;
@@ -8,39 +36,43 @@
   const pushSendKeyRepeatState = new Map();
 
   function getChannelById(channelId) {
-    return typeof window.findChannelState === 'function'
-      ? window.findChannelState(channelId)
-      : null;
+    return typeof findChannelState === 'function'
+      ? findChannelState(channelId)
+      : (window.findChannelState?.(channelId) ?? null);
   }
 
   function normalizeChannelVolumeValue(value) {
     const normalizedValue = Math.max(0, Math.min(100, Number(value) || 0));
 
-    if (typeof window.normalizeVolumeValue === 'function') {
-      return window.normalizeVolumeValue(normalizedValue);
+    if (typeof normalizeVolumeValue === 'function') {
+      return normalizeVolumeValue(normalizedValue);
     }
 
     return Math.round(normalizedValue * 1000) / 1000;
   }
 
   function getAvailableApps() {
-    return typeof window.getAvailableAudioApps === 'function'
-      ? window.getAvailableAudioApps()
-      : [];
+    return typeof getAvailableAudioApps === 'function'
+      ? getAvailableAudioApps()
+      : (window.getAvailableAudioApps?.() ?? []);
   }
 
   function getTargeting() {
-    return window.channelTargeting || null;
+    return channelTargeting || window.channelTargeting || null;
   }
 
   function getApi() {
-    return typeof window.getApi === 'function'
-      ? window.getApi()
-      : (window.getNativeApi?.() ?? null);
+    return typeof getBridgeApi === 'function'
+      ? getBridgeApi()
+      : (window.getApi?.() ?? window.getNativeApi?.() ?? null);
   }
 
   function getMediaControllerTargetAppId() {
-    return String(window.getMediaControllerTargetAppIdState?.() || '').trim();
+    return String(
+      (typeof getMediaControllerTargetAppIdState === 'function'
+        ? getMediaControllerTargetAppIdState()
+        : window.getMediaControllerTargetAppIdState?.()) || ''
+    ).trim();
   }
 
   function getAcquireMediaActionLock() {
@@ -1765,7 +1797,7 @@
     return executeChannelButton(channelId, buttonId, meta);
   }
 
-  window.channelActions = {
+  export const channelActions = {
     createChannel,
     removeChannel,
     setChannelApp,
@@ -1793,4 +1825,37 @@
     getButtonTargetProcesses,
     resolveActionTargetBinding
   };
-})(window);
+
+  export {
+    createChannel,
+    removeChannel,
+    setChannelApp,
+    addChannelTarget,
+    removeChannelTarget,
+    setChannelTargetMode,
+    setChannelDeviceTargetFlow,
+    addChannelDeviceTarget,
+    removeChannelDeviceTarget,
+    addChannelFocusExclusion,
+    removeChannelFocusExclusion,
+    setChannelVolume,
+    dismissChannelBindHint,
+    renameChannel,
+    markChannelConfigured,
+    setChannelTitleIconVisible,
+    setChannelIcon,
+    setChannelButtonPlacement,
+    addChannelButton,
+    updateChannelButton,
+    removeChannelButton,
+    toggleChannelButton,
+    executeChannelButton,
+    getActionTargetChannel,
+    getButtonTargetProcesses,
+    resolveActionTargetBinding
+  };
+
+  // TODO(stage5-1) удалить
+  window.channelActions = channelActions;
+
+  export default channelActions;

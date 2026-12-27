@@ -1,17 +1,22 @@
-(function initChannelTargeting(window) {
-  const TARGET_MODES =
-    window.CHANNEL_TARGET_MODES ||
-    Object.freeze({
-      apps: 'apps',
-      devices: 'devices',
-      focus: 'focus'
-    });
-  const DEVICE_TARGET_FLOWS =
-    window.CHANNEL_DEVICE_TARGET_FLOWS ||
-    Object.freeze({
-      output: 'output',
-      input: 'input'
-    });
+import { CHANNEL_TARGET_MODES, CHANNEL_DEVICE_TARGET_FLOWS } from './channel-model.js';
+import { getApi as getBridgeApi } from '../adapters/api-bridge.js';
+import { faderDeck } from '../adapters/tauri-bridge.js';
+
+const TARGET_MODES =
+  CHANNEL_TARGET_MODES ||
+  (typeof window !== 'undefined' ? window.CHANNEL_TARGET_MODES : null) ||
+  Object.freeze({
+    apps: 'apps',
+    devices: 'devices',
+    focus: 'focus'
+  });
+const DEVICE_TARGET_FLOWS =
+  CHANNEL_DEVICE_TARGET_FLOWS ||
+  (typeof window !== 'undefined' ? window.CHANNEL_DEVICE_TARGET_FLOWS : null) ||
+  Object.freeze({
+    output: 'output',
+    input: 'input'
+  });
   const DEVICE_CACHE_TTL_MS = 30000;
   const DEVICE_LIVE_CACHE_TTL_MS = 45;
   const FOCUS_CACHE_TTL_MS = 900;
@@ -1054,9 +1059,103 @@
     return String(firstAppTarget?.path || '').trim();
   }
 
-  window.CHANNEL_TARGET_MODES = TARGET_MODES;
-  window.CHANNEL_DEVICE_TARGET_FLOWS = DEVICE_TARGET_FLOWS;
-  window.channelTargeting = Object.freeze({
+  export const channelTargeting = Object.freeze({
+    TARGET_MODES,
+    DEVICE_TARGET_FLOWS,
+    normalizeTargetMode,
+    normalizeDeviceTargetFlow,
+    createAppTarget,
+    createDeviceTarget,
+    shouldIgnoreAppTarget,
+    getChannelTargetMode,
+    getChannelAppTargets,
+    getChannelDeviceTargetFlow,
+    getChannelDeviceTargets,
+    getChannelFocusExclusions,
+    getStoredChannelTargetEntries,
+    invalidateAudioDeviceCache,
+    listAudioDevices,
+    getAudioDeviceStateMap,
+    getProcessAudioStateMap,
+    setAudioDeviceVolume,
+    setAudioDeviceMute,
+    getFocusedApplication,
+    resolveChannelTargetBinding,
+    readBindingState,
+    setBindingVolume,
+    setBindingMuted,
+    createBindingSnapshot,
+    restoreBindingSnapshot,
+    getBindingPrimaryLabel,
+    getBindingExecutablePath,
+    updateAudioStateCache: (states) => {
+      const nextTimestamp = Date.now();
+      const list = Array.isArray(states) ? states : [];
+      list.forEach((entry) => {
+        const proc = String(entry?.process || '').trim().toLowerCase();
+        if (!proc) return;
+        audioStateCache.entries.set(proc, {
+          fetchedAt: nextTimestamp,
+          value: entry
+        });
+        if (!proc.endsWith('.exe')) {
+          audioStateCache.entries.set(proc + '.exe', {
+            fetchedAt: nextTimestamp,
+            value: entry
+          });
+        }
+      });
+    },
+    updateAudioDeviceStateCache: (devices) => {
+      const nextTimestamp = Date.now();
+      const list = Array.isArray(devices) ? devices : [];
+      if (!list.length) return;
+
+      const byFlow = {
+        input: new Map(),
+        output: new Map()
+      };
+
+      list.forEach((entry) => {
+        const id = String(entry?.id || '').trim();
+        if (!id) return;
+        const flow = normalizeDeviceTargetFlow(entry?.flow || 'output');
+        byFlow[flow].set(id, {
+          volume: Math.max(0, Math.min(100, Number(entry?.volume) || 0)),
+          muted: Boolean(entry?.muted),
+          peak: Math.max(0, Math.min(1, Number(entry?.peak) || 0)),
+          peakLevel: Math.max(
+            0,
+            Math.min(1, Number(entry?.peakLevel ?? entry?.peak) || 0)
+          )
+        });
+      });
+
+      ['input', 'output'].forEach((flow) => {
+        const updates = byFlow[flow];
+        if (!updates.size) return;
+        const cacheEntry = deviceCatalogState[flow];
+        if (!cacheEntry || !Array.isArray(cacheEntry.items)) return;
+
+        let touched = false;
+        cacheEntry.items = cacheEntry.items.map((device) => {
+          const patch = updates.get(device.id);
+          if (!patch) return device;
+          touched = true;
+          return {
+            ...device,
+            ...patch
+          };
+        });
+
+        if (touched) {
+          cacheEntry.fetchedAt = nextTimestamp;
+        }
+      });
+    }
+  });
+
+  export {
     TARGET_MODES,
     DEVICE_TARGET_FLOWS,
     normalizeTargetMode,
@@ -1085,5 +1184,13 @@
     restoreBindingSnapshot,
     getBindingPrimaryLabel,
     getBindingExecutablePath
-  });
-})(window);
+  };
+
+  if (typeof window !== 'undefined') {
+    window.CHANNEL_TARGET_MODES = TARGET_MODES; // TODO(stage5-1) удалить
+    window.CHANNEL_DEVICE_TARGET_FLOWS = DEVICE_TARGET_FLOWS; // TODO(stage5-1) удалить
+    window.channelTargeting = channelTargeting; // TODO(stage5-1) удалить
+  }
+
+  export default channelTargeting;
+

@@ -1,5 +1,11 @@
-(function initChannelButtonRuntimeModule(window) {
-  const CHANNEL_BUTTON_PRESS_MS = 180;
+import { channelModel } from '../shared/channel-model.js';
+import { getChannelsState, subscribeAppState } from '../state/app-state.js';
+import { channelTargeting } from '../shared/channel-targeting.js';
+import { audioStateCoordinator } from './audio-runtime.js';
+import { getApi } from '../adapters/api-bridge.js';
+
+const CHANNEL_BUTTON_PRESS_MS = 180;
+
   const CHANNEL_BUTTON_RUNTIME_REFRESH_MS = 45;
   // When the main window is hidden (minimized to tray, behind another window,
   // etc.) nobody can see the peak meters or button indicators, so this poll
@@ -587,13 +593,13 @@
           (Number(previousState.indicatorThreshold) || 0)
       ) < 0.5 &&
       Math.abs(
-        (Number(nextState.rawMeterLevel) || 0) -
-          (Number(previousState.rawMeterLevel) || 0)
-      ) < 0.02 &&
+        (Number(nextState.rawMeterDb) || -60) -
+          (Number(previousState.rawMeterDb) || -60)
+      ) < 0.15 &&
       Math.abs(
         (Number(nextState.meterLevel) || 0) -
           (Number(previousState.meterLevel) || 0)
-      ) < 0.02
+      ) < 0.002
     );
   }
 
@@ -981,36 +987,7 @@
           }
         });
       }
-      return;
     }
-
-    const nextPollIntervalMs = getChannelButtonRuntimeRefreshIntervalMs();
-
-    if (!hasChannelButtons) {
-      if (channelButtonRuntimeState.pollTimerId) {
-        clearInterval(channelButtonRuntimeState.pollTimerId);
-        channelButtonRuntimeState.pollTimerId = null;
-        channelButtonRuntimeState.pollIntervalMs = 0;
-      }
-      return;
-    }
-
-    if (
-      channelButtonRuntimeState.pollTimerId &&
-      channelButtonRuntimeState.pollIntervalMs === nextPollIntervalMs
-    ) {
-      return;
-    }
-
-    if (channelButtonRuntimeState.pollTimerId) {
-      clearInterval(channelButtonRuntimeState.pollTimerId);
-      channelButtonRuntimeState.pollTimerId = null;
-    }
-
-    channelButtonRuntimeState.pollTimerId = window.setInterval(() => {
-      requestChannelButtonRuntimeRefresh();
-    }, nextPollIntervalMs);
-    channelButtonRuntimeState.pollIntervalMs = nextPollIntervalMs;
   }
 
   function initChannelButtonsRuntime() {
@@ -1056,8 +1033,13 @@
       });
     }
 
+    let channelButtonFocusTimeout = null;
     window.addEventListener('focus', () => {
-      requestChannelButtonRuntimeRefresh({ force: true });
+      if (channelButtonFocusTimeout) clearTimeout(channelButtonFocusTimeout);
+      channelButtonFocusTimeout = setTimeout(() => {
+        channelButtonFocusTimeout = null;
+        requestChannelButtonRuntimeRefresh({ force: false });
+      }, 350);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -1074,7 +1056,7 @@
     channelButtonRuntimeState.initialized = true;
   }
 
-  window.channelButtonRuntime = {
+  export const channelButtonRuntime = {
     init: initChannelButtonsRuntime,
     subscribe: subscribeChannelButtonRuntime,
     getRuntimeKey: getChannelButtonRuntimeKey,
@@ -1091,18 +1073,34 @@
     getPollingActive: () => channelButtonRuntimeState.pollTimerId !== null
   };
 
-  // Compatibility bridge: keep the existing globals while moving ownership
-  // out of buttons.js and into this runtime module.
-  window.requestChannelButtonRuntimeRefresh =
-    requestChannelButtonRuntimeRefresh;
-  window.getChannelButtonState = getChannelButtonState;
-  window.setChannelButtonPressedRuntime = setChannelButtonPressedRuntime;
-  window.triggerChannelButtonPressRuntime = triggerChannelButtonPressRuntime;
-  window.toggleChannelButtonLatchRuntime = toggleChannelButtonLatchRuntime;
-  window.flashChannelButtonBindingRuntime = flashChannelButtonBindingRuntime;
-  window.activateSoloChannelButtonRuntime = activateSoloChannelButtonRuntime;
-  window.restoreSoloChannelButtonRuntime = restoreSoloChannelButtonRuntime;
-  window.getActiveSoloChannelButtonKeyRuntime =
-    getActiveSoloChannelButtonKeyRuntime;
-  window.initChannelButtonsRuntime = initChannelButtonsRuntime;
-})(window);
+  export {
+    initChannelButtonsRuntime,
+    subscribeChannelButtonRuntime,
+    getChannelButtonRuntimeKey,
+    getChannelButtonStateByKey,
+    getChannelButtonState,
+    requestChannelButtonRuntimeRefresh,
+    setChannelButtonPressedRuntime,
+    triggerChannelButtonPressRuntime,
+    toggleChannelButtonLatchRuntime,
+    flashChannelButtonBindingRuntime,
+    activateSoloChannelButtonRuntime,
+    restoreSoloChannelButtonRuntime,
+    getActiveSoloChannelButtonKeyRuntime
+  };
+
+  if (typeof window !== 'undefined') {
+    window.channelButtonRuntime = channelButtonRuntime; // TODO(stage5-1) удалить
+    window.requestChannelButtonRuntimeRefresh = requestChannelButtonRuntimeRefresh; // TODO(stage5-1) удалить
+    window.getChannelButtonState = getChannelButtonState; // TODO(stage5-1) удалить
+    window.setChannelButtonPressedRuntime = setChannelButtonPressedRuntime; // TODO(stage5-1) удалить
+    window.triggerChannelButtonPressRuntime = triggerChannelButtonPressRuntime; // TODO(stage5-1) удалить
+    window.toggleChannelButtonLatchRuntime = toggleChannelButtonLatchRuntime; // TODO(stage5-1) удалить
+    window.flashChannelButtonBindingRuntime = flashChannelButtonBindingRuntime; // TODO(stage5-1) удалить
+    window.activateSoloChannelButtonRuntime = activateSoloChannelButtonRuntime; // TODO(stage5-1) удалить
+    window.restoreSoloChannelButtonRuntime = restoreSoloChannelButtonRuntime; // TODO(stage5-1) удалить
+    window.getActiveSoloChannelButtonKeyRuntime = getActiveSoloChannelButtonKeyRuntime; // TODO(stage5-1) удалить
+    window.initChannelButtonsRuntime = initChannelButtonsRuntime; // TODO(stage5-1) удалить
+  }
+
+  export default channelButtonRuntime;
